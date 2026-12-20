@@ -70,7 +70,7 @@ uv run --project beebit beebit dispatch --config dispatch.yaml
 4. 一旦图有变化（新 Fact / Hint / Goal / Finding、Step 状态或优先级变化、Open Step 归零），Decide 再次被触发；已有一个 Decide 在跑时不会重入。
 5. 当某次 Decide 判定所有顶层 Goal 都已完成，项目状态变为 `completed`，正在认领中的 Step 被释放、Decide 租约清空。之后可在 UI 上 **重新开启**：新增一个 Fact 作为人工反馈，所有已完成的顶层 Goal 回到 active。
 
-页面沿用 Cairn-Local 原版界面：Cytoscape 图展示 Fact / Goal / Step / Finding 及关系（Goal 为玫红方块、完成变绿；Finding 为菱形；Step 是圆形占位节点，已收敛的 Step 直接连到产物 Fact）。点击节点在右侧 **详情** 查看完整描述、来源 / 产物、Finding 的结构化数据；**Hints** 与 **日志** 是另外两个侧栏页签；顶部 **回放** 按时间线重放，**快照** 打开 YAML 导出（`/projects/{id}/export?format=yaml`）。
+页面沿用 Cairn-Local 原版界面：Cytoscape 图展示 Fact / Goal / Step（顶层 Goal 玫红、完成翠绿；Sub Goal 琥珀、完成天蓝；Step 是圆形占位节点，已收敛的 Step 直接连到产物 Fact）。Finding 默认不投影到图谱：点工具栏 **Finding** 按钮打开列表窗口（默认折叠，点开看描述、来源 Fact、data），窗口内勾选「投影到图谱」才把 Finding 菱形节点与 fact→finding 连线画到图上。点击节点在右侧 **详情** 查看完整描述、来源 / 产物、Finding 的结构化数据；**Hints** 与 **日志** 是另外两个侧栏页签；顶部 **回放** 按时间线重放，**快照** 打开 YAML 导出（`/projects/{id}/export?format=yaml`）。
 
 ## 4. 调度与恢复
 
