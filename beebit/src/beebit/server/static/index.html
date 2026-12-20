@@ -2415,7 +2415,9 @@ function beebitApp() {
       }
       for (const g of (this.project.goals || [])) {
         const label = shortLabel(g.description, 22);
-        const nodeType = g.status === 'completed' ? 'fgs_goal_done' : 'fgs_goal';
+        const nodeType = g.parent_goal_id
+          ? (g.status === 'completed' ? 'fgs_subgoal_done' : 'fgs_subgoal')
+          : (g.status === 'completed' ? 'fgs_goal_done' : 'fgs_goal');
         const size = this.factNodeSize(label, 'goal');
         nodes.push({ data: {
           id: g.id, label, description: g.description, nodeType, goalId: g.id,
@@ -2448,24 +2450,26 @@ function beebitApp() {
             edges.push({ data: { id: `${intent.id}_${src}`, source: src, target: phId, intentId: intent.id, label: lbl, status: nodeType }});
           }
         }
-        if (intent.goal_id && hasNode(intent.goal_id) && !intent.abandoned) {
-          const sourceId = intent.to ? intent.to : `_ph_${intent.id}`;
-          edges.push({ data: {
-            id: `${intent.id}__goal`, source: sourceId, target: intent.goal_id, intentId: intent.id,
-            label: '', status: intent.to ? 'goal_evidence' : 'goal_open', edgeType: 'step_goal',
-          }});
+        if (intent.goal_id && !intent.abandoned && hasNode(intent.goal_id)) {
+          const targetGoal = (this.project.goals || []).find(g => g.id === intent.goal_id);
+          // Only Sub Goals show "which Fact serves this Goal".  The top-level Goal stays
+          // unconnected until it is completed (then its goal.from evidence edges appear).
+          if (targetGoal && targetGoal.parent_goal_id) {
+            const sourceId = intent.to ? intent.to : `_ph_${intent.id}`;
+            edges.push({ data: {
+              id: `${intent.id}__goal`, source: sourceId, target: intent.goal_id, intentId: intent.id,
+              label: '', status: intent.to ? 'goal_evidence' : 'goal_open', edgeType: 'step_goal',
+            }});
+          }
         }
       }
       for (const g of (this.project.goals || [])) {
-        if (g.parent_goal_id && hasNode(g.parent_goal_id)) {
-          edges.push({ data: {
-            id: `${g.parent_goal_id}__sub__${g.id}`, source: g.parent_goal_id, target: g.id,
-            label: 'sub goal', status: g.status === 'completed' ? 'goal_evidence' : 'goal_open', edgeType: 'subgoal',
-          }});
-        }
         if (g.status === 'completed') {
           for (const src of (g.from || [])) {
-            if (hasNode(src)) edges.push({ data: {
+            if (!hasNode(src)) continue;
+            // A completed Sub Goal may already be connected by its serving Step; never double-draw.
+            if (edges.some(e => e.data.source === src && e.data.target === g.id)) continue;
+            edges.push({ data: {
               id: `${g.id}_evidence_${src}`, source: src, target: g.id, label: '',
               status: 'goal_evidence', edgeType: 'goal_evidence',
             }});
@@ -2523,6 +2527,8 @@ function beebitApp() {
 
         { selector: 'node[nodeType="fgs_goal"]', style: { ...common, shape:'round-rectangle','background-color':'#f43f5e',label:'data(label)',color:'#fff','font-size':'11px','font-weight':'bold','text-wrap':'wrap','text-max-width':'92px','text-overflow-wrap':'anywhere',width:'data(width)',height:'data(height)','border-width':0 }},
         { selector: 'node[nodeType="fgs_goal_done"]', style: { ...common, shape:'round-rectangle','background-color':'#10b981',label:'data(label)',color:'#fff','font-size':'11px','font-weight':'bold','text-wrap':'wrap','text-max-width':'92px','text-overflow-wrap':'anywhere',width:'data(width)',height:'data(height)','border-width':0 }},
+        { selector: 'node[nodeType="fgs_subgoal"]', style: { ...common, shape:'round-rectangle','background-color':'#f59e0b',label:'data(label)',color:'#fff','font-size':'11px','font-weight':'bold','text-wrap':'wrap','text-max-width':'92px','text-overflow-wrap':'anywhere',width:'data(width)',height:'data(height)','border-width':0 }},
+        { selector: 'node[nodeType="fgs_subgoal_done"]', style: { ...common, shape:'round-rectangle','background-color':'#0ea5e9',label:'data(label)',color:'#fff','font-size':'11px','font-weight':'bold','text-wrap':'wrap','text-max-width':'92px','text-overflow-wrap':'anywhere',width:'data(width)',height:'data(height)','border-width':0 }},
         { selector: 'node[nodeType="finding"]', style: { ...common, shape:'diamond','background-color':'#ec4899',label:'data(label)',color:'#fff','font-size':'10px','font-weight':'bold','text-wrap':'wrap','text-max-width':'86px','text-overflow-wrap':'anywhere',width:'data(width)',height:'data(height)','border-width':0 }},
         { selector: 'node[nodeType="finding"][severity="critical"]', style: { 'background-color':'#dc2626' }},
         { selector: 'node[nodeType="finding"][severity="high"]', style: { 'background-color':'#f97316' }},
@@ -2965,7 +2971,7 @@ function beebitApp() {
         else this.sideTab = 'detail';
         return;
       }
-      if (nt === 'fgs_goal' || nt === 'fgs_goal_done') {
+      if (nt === 'fgs_goal' || nt === 'fgs_goal_done' || nt === 'fgs_subgoal' || nt === 'fgs_subgoal_done') {
         this.selectGoal(node.data('goalId'));
         if (keepLogFocus) this.scrollTimelineToSelection();
         else this.sideTab = 'detail';
