@@ -94,6 +94,7 @@ class DispatcherLoop:
     def run(self, once: bool = False) -> None:
         try:
             self.run_startup_healthchecks()
+            self._recover_interrupted_steps()
             while True:
                 try:
                     if not self._settings_checked:
@@ -123,6 +124,22 @@ class DispatcherLoop:
                 time.sleep(self.config.runtime.interval)
         finally:
             self.close()
+
+    def _recover_interrupted_steps(self) -> None:
+        def session_path_for(project_id: str, step_id: str) -> Path:
+            return self.workspace.session_path(project_id, "execute", f"execute-{step_id}")
+
+        for project_id, step_id, status in self.recovery.recover_stale_running(session_path_for):
+            if status == "summary_pending":
+                LOG.warning(
+                    "recovering interrupted step after dispatcher restart project=%s step=%s status=%s",
+                    project_id, step_id, status,
+                )
+            else:
+                LOG.error(
+                    "interrupted step has no usable session; manual attention required project=%s step=%s status=%s",
+                    project_id, step_id, status,
+                )
 
     def run_startup_healthchecks_only(self) -> None:
         try:

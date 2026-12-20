@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import time
 
 import pytest
@@ -88,6 +89,51 @@ def test_recovery_store_reads_corrupt_or_invalid_records_as_needs_attention(tmp_
         "summary_attempts": -1, "commit_attempts": 0,
     })
     assert store.load("proj_001", "s001")["status"] == "needs_attention"
+
+
+def test_recovery_store_turns_stale_running_with_session_into_summary_pending(tmp_path) -> None:
+    store = StepRecoveryStore(tmp_path / "recovery")
+    store.save({
+        "project_id": "proj_001", "step_id": "s001", "status": "running",
+        "session": None, "payload": None, "summary_attempts": 0, "commit_attempts": 0,
+        "retry_after": 0, "last_outcome": "running",
+    })
+    session_path = tmp_path / "execute-execute-s001.json"
+    session_path.write_text(json.dumps({"messages": [{"role": "user", "content": "hi"}]}), encoding="utf-8")
+
+    changed = store.recover_stale_running(lambda _pid, _sid: session_path)
+
+    assert changed == [("proj_001", "s001", "summary_pending")]
+    record = store.load("proj_001", "s001")
+    assert record["session"] == str(session_path)
+    assert record["interruption_reason"] == "dispatcher_restart"
+    assert StepRecoveryStore.ready(record)
+
+
+def test_recovery_store_fails_closed_when_stale_running_has_no_usable_session(tmp_path) -> None:
+    store = StepRecoveryStore(tmp_path / "recovery")
+    for step_id in ("s001", "s002", "s003"):
+        store.save({
+            "project_id": "proj_001", "step_id": step_id, "status": "running",
+            "session": None, "payload": None, "summary_attempts": 0, "commit_attempts": 0,
+            "retry_after": 0, "last_outcome": "running",
+        })
+    empty = tmp_path / "empty.json"
+    empty.write_text(json.dumps({"messages": []}), encoding="utf-8")
+    paths = {"s001": tmp_path / "missing.json", "s002": empty, "s003": tmp_path / "bad.json"}
+    (tmp_path / "bad.json").write_text("{not json", encoding="utf-8")
+
+    changed = store.recover_stale_running(lambda _pid, sid: paths[sid])
+
+    assert sorted(changed) == [
+        ("proj_001", "s001", "needs_attention"),
+        ("proj_001", "s002", "needs_attention"),
+        ("proj_001", "s003", "needs_attention"),
+    ]
+    record = store.load("proj_001", "s001")
+    assert record["status"] == "needs_attention"
+    assert record["reason"] == "interrupted_no_session"
+    assert record["last_outcome"] == "interrupted_by_restart"
 
 
 def test_worker_identity_changes_with_model_but_not_with_api_key() -> None:

@@ -113,6 +113,7 @@ Decide 与 Execute 使用**同一个** `beebit.agent.worker` 子进程和同一�
 | 进入条件 | 状态 / 动作 |
 |----------|-------------|
 | 首次认领 | 在任何环境动作之前写 `running` |
+| dispatcher 启动时发现遗留的 `running`（上一个进程被杀） | 若有可用的 native session 文件（存在且 `messages` 非空）→ 写回 `session` 并转 `summary_pending`（只读收尾，不重放原动作）；否则 `needs_attention`（reason=`interrupted_no_session`） |
 | 正常执行得到合法提交（`submit_fact` 或最终 JSON） | 写 `payload` → `commit_pending` → `conclude_step` → 成功则 `done` |
 | 执行被中断（超时 / 输出无效 / 进程错误）且 session 文件存在 | `summary_pending`：下一轮只做**只读收尾**（同一 session；仅 `graph` + `submit_fact` 工具）；成功后同上 |
 | 已校验的 `payload` 存在（上一轮 conclude 写失败或进程中断） | 下一轮只**重放同一 payload**：`commit_pending` → `conclude_step`；不执行原动作 |
@@ -124,7 +125,7 @@ Decide 与 Execute 使用**同一个** `beebit.agent.worker` 子进程和同一�
 | `[project.created_at, step.created_at]` 与记录 `instance` 不同（项目重建后 ID 复用） | 旧记录改名归档为 `archived-*.json`，按新 Step 处理 |
 | worker / 模型身份变化（`worker_identity`：name、type、provider、model、base_url；不含 API Key） | `needs_attention`（reason=`worker_identity_changed`） |
 
-- `StepRecoveryStore.ready(record)`：只有 `summary_pending` / `commit_pending`、具备 `session` 或 `payload`、且 `retry_after` 已到才可派发；`running` / `needs_attention` 一律不自动继续。
+- `StepRecoveryStore.ready(record)`：只有 `summary_pending` / `commit_pending`、具备 `session` 或 `payload`、且 `retry_after` 已到才可派发；`running` / `needs_attention` 一律不自动继续（启动时对遗留 `running` 的恢复见上表）。
 - 恢复退避：`retry_after = now + min(300, 5·2^attempts)`；`cancelled` 时立即（0s）。
 - 调度器在 `_step_ready` 里做同样的判断；`running` / `needs_attention` 会以 ERROR 级别日志提示人工处理。
 - `for_step` 的实例比较避免把旧项目 / 同名 Step 的恢复记录误用到新实例。

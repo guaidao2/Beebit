@@ -22,6 +22,7 @@ import tempfile
 import time
 import uuid
 from pathlib import Path
+from typing import Callable
 
 
 class StepRecoveryStore:
@@ -97,6 +98,56 @@ class StepRecoveryStore:
             and bool(record.get("session") or record.get("payload"))
             and record.get("retry_after", 0) <= time.time()
         )
+
+    def recover_stale_running(
+        self, session_path_for: Callable[[str, str], Path]
+    ) -> list[tuple[str, str, str]]:
+        """Reconcile ``running`` records left behind by a dispatcher that died.
+
+        Called once at dispatcher startup, when no task of this process is in
+        flight. The original action is never replayed: if the worker's session
+        file has messages, the record becomes ``summary_pending`` (read-only
+        conclude fallback); otherwise it fails closed as ``needs_attention``.
+        """
+        changed: list[tuple[str, str, str]] = []
+        for path in sorted(self.root.glob("*.json")):
+            if path.name.startswith("archived-"):
+                continue
+            try:
+                value = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if not isinstance(value, dict) or value.get("status") != "running":
+                continue
+            project_id = value.get("project_id")
+            step_id = value.get("step_id")
+            if not isinstance(project_id, str) or not isinstance(step_id, str):
+                continue
+            session_path = session_path_for(project_id, step_id)
+            session_ok = False
+            try:
+                session_data = json.loads(Path(session_path).read_text(encoding="utf-8"))
+                session_ok = isinstance(session_data, dict) and bool(session_data.get("messages"))
+            except (OSError, ValueError):
+                session_ok = False
+            if session_ok:
+                value.update(
+                    status="summary_pending",
+                    session=str(session_path),
+                    retry_after=0,
+                    interruption_reason="dispatcher_restart",
+                    last_outcome="interrupted_by_restart",
+                )
+            else:
+                value.update(
+                    status="needs_attention",
+                    reason="interrupted_no_session",
+                    retry_after=0,
+                    last_outcome="interrupted_by_restart",
+                )
+            self.save(value)
+            changed.append((project_id, step_id, str(value["status"])))
+        return changed
 
 
 def worker_identity(worker, agent_settings=None) -> str:
