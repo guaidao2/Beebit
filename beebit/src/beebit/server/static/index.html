@@ -738,7 +738,7 @@
             <div class="px-4 py-3 border-b border-rose-100 bg-rose-50/70">
               <div class="flex items-center gap-2">
                 <span class="px-2 py-0.5 rounded-md bg-rose-100 text-rose-700 text-[10px] font-mono font-bold" x-text="selectedGoalRecord().id"></span>
-                <span class="text-[11px] font-medium" :class="selectedGoalRecord().status === 'completed' ? 'text-emerald-600' : 'text-rose-500'" x-text="selectedGoalRecord().status === 'completed' ? '已完成' : '进行中'"></span>
+                <span class="text-[11px] font-medium" :class="selectedGoalRecord().status === 'completed' ? 'text-emerald-600' : selectedGoalRecord().status === 'canceled' ? 'text-slate-400' : 'text-rose-500'" x-text="selectedGoalRecord().status === 'completed' ? '已完成' : selectedGoalRecord().status === 'canceled' ? '已作废' : '进行中'"></span>
               </div>
             </div>
             <div class="p-4 space-y-4">
@@ -2038,7 +2038,7 @@ function beebitApp() {
         intents: [],
         hints: [],
         goals: (sourceProject.goals || []).map(g => ({
-          ...this.cloneData(g), status: 'active', completed_at: null,
+          ...this.cloneData(g), status: g.status === 'canceled' ? 'canceled' : 'active', completed_at: null,
           completion_description: null, completed_by: null, from: [],
         })),
         findings: [],
@@ -2475,8 +2475,8 @@ function beebitApp() {
       for (const g of (this.project.goals || [])) {
         const label = shortLabel(g.description, 22);
         const nodeType = g.parent_goal_id
-          ? (g.status === 'completed' ? 'fgs_subgoal_done' : 'fgs_subgoal')
-          : (g.status === 'completed' ? 'fgs_goal_done' : 'fgs_goal');
+          ? (g.status === 'completed' ? 'fgs_subgoal_done' : g.status === 'canceled' ? 'fgs_subgoal_canceled' : 'fgs_subgoal')
+          : 'fgs_goal';
         const size = this.factNodeSize(label, 'goal');
         nodes.push({ data: {
           id: g.id, label, description: g.description, nodeType, goalId: g.id,
@@ -2515,7 +2515,7 @@ function beebitApp() {
           const targetGoal = (this.project.goals || []).find(g => g.id === intent.goal_id);
           // Only Sub Goals show "which Fact serves this Goal".  The top-level Goal stays
           // unconnected until it is completed (then its goal.from evidence edges appear).
-          if (targetGoal && targetGoal.parent_goal_id) {
+          if (targetGoal && targetGoal.parent_goal_id && targetGoal.status !== 'canceled') {
             const sourceId = intent.to ? intent.to : `_ph_${intent.id}`;
             edges.push({ data: {
               id: `${intent.id}__goal`, source: sourceId, target: intent.goal_id, intentId: intent.id,
@@ -2589,9 +2589,9 @@ function beebitApp() {
         { selector: 'edge[edgeType="bootstrap_scope"]', style: { label:'',width:1.8,'curve-style':'bezier','line-style':'dotted','line-dash-pattern':[2,5],'target-arrow-shape':'triangle-backcurve','arrow-scale':0.75,'target-distance-from-node':2 }},
 
         { selector: 'node[nodeType="fgs_goal"]', style: { ...common, shape:'round-rectangle','background-color':'#f43f5e',label:'data(label)',color:'#fff','font-size':'11px','font-weight':'bold','text-wrap':'wrap','text-max-width':'92px','text-overflow-wrap':'anywhere',width:'data(width)',height:'data(height)','border-width':0 }},
-        { selector: 'node[nodeType="fgs_goal_done"]', style: { ...common, shape:'round-rectangle','background-color':'#10b981',label:'data(label)',color:'#fff','font-size':'11px','font-weight':'bold','text-wrap':'wrap','text-max-width':'92px','text-overflow-wrap':'anywhere',width:'data(width)',height:'data(height)','border-width':0 }},
         { selector: 'node[nodeType="fgs_subgoal"]', style: { ...common, shape:'round-rectangle','background-color':'#f59e0b',label:'data(label)',color:'#fff','font-size':'11px','font-weight':'bold','text-wrap':'wrap','text-max-width':'92px','text-overflow-wrap':'anywhere',width:'data(width)',height:'data(height)','border-width':0 }},
         { selector: 'node[nodeType="fgs_subgoal_done"]', style: { ...common, shape:'round-rectangle','background-color':'#0ea5e9',label:'data(label)',color:'#fff','font-size':'11px','font-weight':'bold','text-wrap':'wrap','text-max-width':'92px','text-overflow-wrap':'anywhere',width:'data(width)',height:'data(height)','border-width':0 }},
+        { selector: 'node[nodeType="fgs_subgoal_canceled"]', style: { ...common, shape:'round-rectangle','background-color':'#94a3b8','background-opacity':0.75,label:'data(label)',color:'#fff','font-size':'11px','font-weight':'bold','text-wrap':'wrap','text-max-width':'92px','text-overflow-wrap':'anywhere',width:'data(width)',height:'data(height)','border-width':1.5,'border-color':'#cbd5e1','border-style':'dashed' }},
         { selector: 'node[nodeType="finding"]', style: { ...common, shape:'diamond','background-color':'#ec4899',label:'data(label)',color:'#fff','font-size':'10px','font-weight':'bold','text-wrap':'wrap','text-max-width':'86px','text-overflow-wrap':'anywhere',width:'data(width)',height:'data(height)','border-width':0 }},
         { selector: 'node[nodeType="finding"][severity="critical"]', style: { 'background-color':'#dc2626' }},
         { selector: 'node[nodeType="finding"][severity="high"]', style: { 'background-color':'#f97316' }},
@@ -2609,6 +2609,7 @@ function beebitApp() {
         { selector: 'node.focus', style: { 'border-width':3,'border-color':'#312e81','border-opacity':0.95,'z-index':1000 }},
         { selector: 'edge.focus', style: { 'z-index':1000,'overlay-color':'#93c5fd','overlay-opacity':0.22,'overlay-padding':5 }},
         { selector: 'node.selected-fact', style: { 'border-width':0,'underlay-color':'#93c5fd','underlay-padding':8,'underlay-opacity':0.28,'z-index':1001 }},
+        { selector: 'node.focus-soft', style: { 'border-width':0,'underlay-color':'#93c5fd','underlay-padding':8,'underlay-opacity':0.28,'z-index':1001 }},
         { selector: '.faded', style: { opacity:0.5 }},
         { selector: '.fresh', style: { opacity:0 }},
       ];
@@ -2981,7 +2982,7 @@ function beebitApp() {
       this.selectedNode = null;
       this.selectedFacts = [];
       if (!preserveTimeline) this.selectedTimelineEntryId = null;
-      if (this.cy) this.cy.elements().removeClass('highlight focus faded selected-fact');
+      if (this.cy) this.cy.elements().removeClass('highlight focus faded selected-fact focus-soft');
     },
 
     clearSelection() {
@@ -3034,7 +3035,7 @@ function beebitApp() {
         else this.sideTab = 'detail';
         return;
       }
-      if (nt === 'fgs_goal' || nt === 'fgs_goal_done' || nt === 'fgs_subgoal' || nt === 'fgs_subgoal_done') {
+      if (nt === 'fgs_goal' || nt === 'fgs_subgoal' || nt === 'fgs_subgoal_done' || nt === 'fgs_subgoal_canceled') {
         this.selectGoal(node.data('goalId'));
         if (keepLogFocus) this.scrollTimelineToSelection();
         else this.sideTab = 'detail';
@@ -3113,12 +3114,12 @@ function beebitApp() {
 
     applyLineageHighlightForNode(nodeId) {
       if (!this.cy || !this.project) return;
-      this.cy.elements().removeClass('highlight focus faded');
+      this.cy.elements().removeClass('highlight focus faded focus-soft');
       const node = this.cy.getElementById(nodeId);
       if (!node || node.length === 0) return;
       const neighborhood = node.closedNeighborhood();
       neighborhood.addClass('highlight');
-      node.addClass('focus');
+      node.addClass('focus-soft');
       this.cy.elements().not(neighborhood).addClass('faded');
       this.syncFactSelections();
     },
@@ -3216,7 +3217,7 @@ function beebitApp() {
       if (!this.cy || !this.project) return;
       const intent = this.project.intents.find(i => i.id === intentId);
       if (!intent) return;
-      this.cy.elements().removeClass('highlight focus faded');
+      this.cy.elements().removeClass('highlight focus faded focus-soft');
 
       const nodeIds = new Set();
       const edgeIds = new Set();
@@ -3243,7 +3244,7 @@ function beebitApp() {
         if (intent) this.collectIntentElements(intent, nodeIds, edgeIds);
       }
 
-      this.cy.elements().removeClass('highlight focus faded');
+      this.cy.elements().removeClass('highlight focus faded focus-soft');
       const highlightNodes = this.cy.nodes().filter(n => nodeIds.has(n.id()));
       const highlightEdges = this.cy.edges().filter(e => edgeIds.has(e.id()));
       const focusNode = this.cy.getElementById(factId);
@@ -3259,7 +3260,7 @@ function beebitApp() {
 
     applyMultiFactSelectionHighlight() {
       if (!this.cy) return;
-      this.cy.elements().removeClass('highlight focus faded selected-fact');
+      this.cy.elements().removeClass('highlight focus faded selected-fact focus-soft');
       this.syncFactSelections();
     },
 

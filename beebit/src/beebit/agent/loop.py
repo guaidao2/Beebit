@@ -111,6 +111,7 @@ class AgentLoop:
         self._save()
         deadline = time.monotonic() + timeout if timeout else None
         step = 0
+        empty_retries = 0
         while True:
             step += 1
             self._check(deadline)
@@ -132,6 +133,15 @@ class AgentLoop:
 
             calls = response.tool_calls
             text = response.text.strip()
+            if not calls and not text:
+                # An empty reply is not a final answer. Retry the model call (do not
+                # persist the empty assistant turn) and give up after a few attempts.
+                empty_retries += 1
+                self.emit({"type": "empty_response", "step": step, "retry": empty_retries})
+                if empty_retries >= 3:
+                    raise ModelError("model returned an empty response repeatedly")
+                continue
+            empty_retries = 0
             if text:
                 self.emit({"type": "assistant", "text": text[:4000]})
 

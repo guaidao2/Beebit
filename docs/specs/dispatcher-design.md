@@ -90,7 +90,7 @@ Decide 与 Execute 使用**同一个** `beebit.agent.worker` 子进程和同一�
   - `sub_goals` 为 `{action:"create", description, parent_goal_id?, priority?}` 或 `{action:"delete", id}`；
   - Open Step 为空时至少要有新 `steps`；
   - 空数据 → `noop`。
-- 调 Server 之前 `validate_mutations_against_graph`：引用的 Facts 必须存在；`goal_id` 必须 active；`step_updates` 只能针对未认领 / 未结束 / 未废弃的 Step；Sub Goal 的父必须 active；不能删顶层 / 已完成 / 有子 Goal / 被 Step 引用的 Goal。任意校验失败 → 本轮不写任何变更，返回 `failed`。
+- 调 Server 之前 `validate_mutations_against_graph`：引用的 Facts 必须存在；`goal_id` 必须 active；`step_updates` 只能针对未认领 / 未结束 / 未废弃的 Step；Sub Goal 的父必须 active；不能删顶层 / 已完成 / 有子 Goal 的 Goal（被 Step 引用的 Goal 可删，其 Step 由 Server 改挂到它的父 Goal）。任意校验失败 → 本轮不写任何变更，返回 `failed`。
 - 依次调用 Server API（`create_step` / `update_step` / `create_goal` / `delete_goal` / `complete_goal`）；返回成功数量与请求数量一致才算 `success`。完成 Goal 返回 `continue`。
 - `finally`：停租约、关 session、best-effort 释放 Decide 租约。
 

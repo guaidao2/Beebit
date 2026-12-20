@@ -63,7 +63,7 @@ class Goal(BaseModel):
     id: str
     description: str
     parent_goal_id: str | None = None
-    status: Literal["active", "completed"] = "active"
+    status: Literal["active", "completed", "canceled"] = "active"
     priority: int = 0
     created_at: str
     completed_at: str | None = None

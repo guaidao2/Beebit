@@ -15,7 +15,7 @@ Server 是 Beebit 唯一的状态真相源。它把一次目标导向的搜索�
 ```text
 Project  id title status(active|stopped|completed) created_at decide?
   ├─ Fact     id description
-  ├─ Goal     id description parent_goal_id? status(active|completed) priority created_at
+  ├─ Goal     id description parent_goal_id? status(active|completed|canceled) priority created_at
   │           completed_at? completion_description? completed_by? from:[Fact id]
   ├─ Step     id from:[Fact id] to:Fact id? description goal_id? priority creator
   │           worker? last_heartbeat_at? created_at concluded_at? abandoned
@@ -37,8 +37,8 @@ Project  id title status(active|stopped|completed) created_at decide?
 | 认领 / 心跳 / 释放 / 结论 | 项目 active；Step 必须 Open 且未废弃；`worker` 为 null 或等于请求 worker，否则 409 |
 | 完成 Step（conclude） | 同一个事务里插入 Fact、把 Step 指向该 Fact 并写 `concluded_at`、可选插入 Finding（`fact_id` = 新 Fact） |
 | 创建 Goal | 项目 active；`parent_goal_id` 若非空必须存在且 active |
-| 完成 Goal | 项目 active；Goal 未完成；`from` 非空且 Facts 存在；记录 `completion_description / completed_by` 与 `goal_sources` |
-| 删除 Goal | 只能删 `parent_goal_id != null` 的 active Goal；不能有子 Goal；不能被任何 Step 引用；顶层 Goal 永远不可删 |
+| 完成 Goal | 项目 active；Goal 必须 active；`from` 非空且 Facts 存在；记录 `completion_description / completed_by` 与 `goal_sources`；其所有 active 子孙 Sub Goal 置为 `canceled`（保留），这些 Goal 名下未结束的 Step 置 `abandoned` 并清 `worker` |
+| 删除 Goal | 只能删 `parent_goal_id != null` 的 active Goal；不能有子 Goal；顶层 Goal 永远不可删；引用它的 Step 改挂到它的父 Goal |
 | 项目完成 | 当且仅当所有 `parent_goal_id IS NULL` 的 Goal 都 completed；完成时释放所有未结束 Step 的 worker 认领并清空 Decide 租约 |
 | 状态变更 | `completed` 不能直接改状态（用 reopen）；`stopped` 会释放未结束 Step 的认领并清空 Decide 租约；`active` 可继续执行 |
 | Reopen | 仅 `completed`：插入一个新 Fact（人工反馈），把所有 completed 的顶层 Goal 恢复为 active 并清空它们的完成字段与 `goal_sources`，清空 Decide 租约，项目回到 active |
@@ -108,9 +108,9 @@ Project  id title status(active|stopped|completed) created_at decide?
 | 方法 | 路径 | 请求 | 响应 |
 |------|------|------|------|
 | POST | `/projects/{pid}/goals` | `{description, creator, parent_goal_id?, priority?}` | 201 `Goal` |
-| PATCH | `/projects/{pid}/goals/{gid}` | `{priority?, description?}` | `Goal`；已完成 409 |
-| DELETE | `/projects/{pid}/goals/{gid}` | — | 204；顶层 / 已完成 / 有子 Goal / 被 Step 引用 → 409 |
-| POST | `/projects/{pid}/goals/{gid}/complete` | `{from:[factId], description, worker}` | `Goal`（含 `from`、完成字段）；必要时把项目置为 completed |
+| PATCH | `/projects/{pid}/goals/{gid}` | `{priority?, description?}` | `Goal`；非 active 409 |
+| DELETE | `/projects/{pid}/goals/{gid}` | — | 204；顶层 / 已完成 / 有子 Goal → 409；引用它的 Step 改挂到它的父 Goal |
+| POST | `/projects/{pid}/goals/{gid}/complete` | `{from:[factId], description, worker}` | `Goal`（含 `from`、完成字段）；active 子孙 Sub Goal → canceled，其未结束 Step → abandoned；必要时把项目置为 completed |
 
 ### Hints / 设置 / 导出
 

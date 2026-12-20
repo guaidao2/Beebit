@@ -197,10 +197,9 @@ def test_goal_and_subgoal_rules(client: TestClient) -> None:
     assert response.json()["id"] == "g002"
     assert response.json()["parent_goal_id"] == "g001"
 
-    # Top-level goals cannot be deleted; sub-goals referenced by Steps cannot be deleted.
+    # Top-level goals cannot be deleted.
     assert client.delete(f"/projects/{project_id}/goals/g001").status_code == 409
     step = _add_step(client, project_id, description="users", goal_id="g002")
-    assert client.delete(f"/projects/{project_id}/goals/g002").status_code == 409
 
     # A sub-goal with children cannot be deleted.
     response = client.post(
@@ -210,7 +209,13 @@ def test_goal_and_subgoal_rules(client: TestClient) -> None:
     assert response.status_code == 201
     assert client.delete(f"/projects/{project_id}/goals/g002").status_code == 409
     assert client.delete(f"/projects/{project_id}/goals/g003").status_code == 204
-    _ = step
+
+    # Deleting an active sub-goal moves its Steps to the parent goal.
+    assert client.delete(f"/projects/{project_id}/goals/g002").status_code == 204
+    detail = client.get(f"/projects/{project_id}").json()
+    moved = next(item for item in detail["steps"] if item["id"] == step["id"])
+    assert moved["goal_id"] == "g001"
+    assert all(goal["id"] != "g002" for goal in detail["goals"])
 
     # Completing the top-level Goal completes the project even if sub-goals are active.
     response = client.post(
@@ -218,6 +223,70 @@ def test_goal_and_subgoal_rules(client: TestClient) -> None:
         json={"from": ["f001"], "description": "x", "worker": "decide"},
     )
     assert response.status_code == 404  # f001 does not exist yet
+
+
+def test_completing_a_goal_cancels_its_active_subgoals(client: TestClient) -> None:
+    project_id = _create_project(client)
+    _add_step(client, project_id, goal_id="g001")
+    client.post(f"/projects/{project_id}/steps/s001/heartbeat", json={"worker": "w"})
+    client.post(f"/projects/{project_id}/steps/s001/conclude", json={"worker": "w", "description": "fact"})
+
+    for description, parent in (("stage", "g001"), ("sub-stage", "g002"), ("done stage", "g001")):
+        response = client.post(
+            f"/projects/{project_id}/goals",
+            json={"description": description, "creator": "decide", "parent_goal_id": parent},
+        )
+        assert response.status_code == 201
+    assert client.post(
+        f"/projects/{project_id}/goals/g004/complete",
+        json={"from": ["f001"], "description": "done", "worker": "decide"},
+    ).status_code == 200
+    step = _add_step(client, project_id, description="next", goal_id="g003")
+    client.post(f"/projects/{project_id}/steps/{step['id']}/heartbeat", json={"worker": "runner"})
+
+    # Completing g002 cancels active descendant g003 (kept in the graph) and abandons its open Step.
+    assert client.post(
+        f"/projects/{project_id}/goals/g002/complete",
+        json={"from": ["f001"], "description": "stage done", "worker": "decide"},
+    ).status_code == 200
+    detail = client.get(f"/projects/{project_id}").json()
+    goals = {goal["id"]: goal for goal in detail["goals"]}
+    assert goals["g002"]["status"] == "completed"
+    assert goals["g003"]["status"] == "canceled"
+    assert goals["g004"]["status"] == "completed"
+    moved = next(item for item in detail["steps"] if item["id"] == step["id"])
+    assert moved["abandoned"] is True and moved["worker"] is None
+    # The worker's next heartbeat fails (409) and its lease then stops the process.
+    assert client.post(
+        f"/projects/{project_id}/steps/{step['id']}/heartbeat", json={"worker": "runner"}
+    ).status_code == 409
+
+    # A canceled Goal cannot be completed or updated.
+    assert client.post(
+        f"/projects/{project_id}/goals/g003/complete",
+        json={"from": ["f001"], "description": "x", "worker": "decide"},
+    ).status_code == 409
+    assert client.patch(
+        f"/projects/{project_id}/goals/g003",
+        json={"priority": 5},
+    ).status_code == 409
+
+    # Completing the top-level Goal also cancels still-active Sub Goals.
+    assert client.post(
+        f"/projects/{project_id}/goals",
+        json={"description": "late stage", "creator": "decide", "parent_goal_id": "g001"},
+    ).status_code == 201
+    active = _add_step(client, project_id, description="late", goal_id="g005")
+    assert client.post(
+        f"/projects/{project_id}/goals/g001/complete",
+        json={"from": ["f001"], "description": "top done", "worker": "decide"},
+    ).status_code == 200
+    detail = client.get(f"/projects/{project_id}").json()
+    assert detail["project"]["status"] == "completed"
+    goals = {goal["id"]: goal for goal in detail["goals"]}
+    assert goals["g005"]["status"] == "canceled"
+    late = next(item for item in detail["steps"] if item["id"] == active["id"])
+    assert late["abandoned"] is True
 
 
 def test_all_top_level_goals_must_be_completed(client: TestClient) -> None:

@@ -237,8 +237,8 @@ def test_decide_mutations_are_validated_against_current_graph() -> None:
         validate_mutations_against_graph({"sub_goals": [{"action": "delete", "id": "g001"}]}, project)
     with pytest.raises(ValueError, match="children"):
         validate_mutations_against_graph({"sub_goals": [{"action": "delete", "id": "g002"}]}, project)
-    with pytest.raises(ValueError, match="referenced by steps"):
-        validate_mutations_against_graph({"sub_goals": [{"action": "delete", "id": "g003"}]}, project)
+    # An active Sub Goal referenced by Steps may be deleted; the server re-attaches its Steps to the parent.
+    validate_mutations_against_graph({"sub_goals": [{"action": "delete", "id": "g003"}]}, project)
     validate_mutations_against_graph(
         {"sub_goals": [{"action": "delete", "id": "g005"}, {"action": "create", "description": "y", "parent_goal_id": "g001"}]},
         project,

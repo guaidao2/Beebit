@@ -10,7 +10,7 @@ from PIL import Image
 from beebit.agent.context import compact_trigger_tokens, estimate_messages_tokens, should_compact
 from beebit.agent.messages import assistant_message, system_message, tool_message, to_anthropic, to_openai, user_message
 from beebit.agent.prompt import build_system_prompt
-from beebit.agent.providers import AnthropicClient, ModelResponse, OpenAIClient, anthropic_url, openai_url, parse_anthropic_sse, parse_openai_sse
+from beebit.agent.providers import AnthropicClient, ModelError, ModelResponse, OpenAIClient, anthropic_url, openai_url, parse_anthropic_sse, parse_openai_sse
 from beebit.agent.loop import AgentLoop
 from beebit.agent.session import SessionState, SessionStore
 from beebit.agent.settings import AgentSettings
@@ -50,6 +50,54 @@ def test_messages_convert_to_openai_and_anthropic_tool_transactions() -> None:
     assert anthropic[1]["content"][0]["type"] == "tool_use"
     assert anthropic[2]["content"][0]["type"] == "tool_result"
     assert anthropic[2]["content"][0]["tool_use_id"] == "c1"
+
+
+def test_empty_assistant_turns_are_dropped_from_provider_payloads() -> None:
+    messages = [
+        system_message("system"),
+        user_message("first"),
+        assistant_message(""),
+        user_message("second"),
+    ]
+    openai_messages = to_openai(messages)
+    assert [m["role"] for m in openai_messages] == ["system", "user", "user"]
+    assert all(m.get("content") is not None for m in openai_messages)
+
+    _, anthropic_messages = to_anthropic(messages)
+    assert all(m["role"] != "assistant" for m in anthropic_messages)
+
+
+def test_loop_retries_an_empty_model_response_without_persisting_it(tmp_path) -> None:
+    settings = AgentSettings(api_key="x", model="m", base_url="http://x")
+    client = _ScriptedClient([ModelResponse(text=""), ModelResponse(text="plain final answer")])
+    session = SessionState("sys")
+    loop = AgentLoop(
+        settings, client, Toolbox(tmp_path),
+        session, SessionStore(tmp_path / "session.json"), lambda _event: None, threading.Event(),
+    )
+
+    text = loop.run("do the step")
+
+    assert text == "plain final answer"
+    assert len(client.calls) == 2
+    assert not any(
+        m.get("role") == "assistant" and not (m.get("content") or "").strip()
+        for m in session.messages
+    )
+
+
+def test_loop_gives_up_after_repeated_empty_model_responses(tmp_path) -> None:
+    settings = AgentSettings(api_key="x", model="m", base_url="http://x")
+    client = _ScriptedClient([ModelResponse(text="") for _ in range(3)])
+    session = SessionState("sys")
+    loop = AgentLoop(
+        settings, client, Toolbox(tmp_path),
+        session, SessionStore(tmp_path / "session.json"), lambda _event: None, threading.Event(),
+    )
+
+    with pytest.raises(ModelError):
+        loop.run("do the step")
+    assert len(client.calls) == 3
 
 
 def test_toolbox_write_read_edit_grep_find_ls(tmp_path) -> None:

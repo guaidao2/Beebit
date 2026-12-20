@@ -76,8 +76,6 @@ def validate_mutations_against_graph(mutations: dict, project: ProjectDetail) ->
             raise ValueError(f"cannot delete goal: {change['id']}")
         if any(candidate.parent_goal_id == goal.id for candidate in project.goals):
             raise ValueError(f"cannot delete goal with children: {goal.id}")
-        if any(step.goal_id == goal.id for step in project.steps):
-            raise ValueError(f"cannot delete goal referenced by steps: {goal.id}")
 
 
 def run_decide_task(

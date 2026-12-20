@@ -519,8 +519,10 @@ class Toolbox:
             ToolSpec(
                 name="add_subgoal",
                 description=(
-                    "Create a Sub Goal under an active Goal to decompose the problem into stages. "
-                    "Sub Goals do not replace the top-level completion condition."
+                    "Create a Sub Goal under an active Goal: a completion condition for one stage of the task. "
+                    "Sub Goals help the overall task advance steadily in stages and are dynamic — add one at "
+                    "any time a new stage becomes clear, not only at the start. Sub Goals do not replace the "
+                    "top-level completion condition."
                 ),
                 parameters=_obj(
                     {
@@ -535,8 +537,9 @@ class Toolbox:
             ToolSpec(
                 name="delete_subgoal",
                 description=(
-                    "Delete an unused active Sub Goal. The top-level Goal cannot be deleted; a Sub Goal "
-                    "with children or referenced by a Step cannot be deleted."
+                    "Delete an active Sub Goal that no longer fits the task (a stale or superseded stage). "
+                    "Its Steps move to that Sub Goal's parent Goal. The top-level Goal cannot be deleted; a "
+                    "Sub Goal with children cannot be deleted."
                 ),
                 parameters=_obj({"id": {"type": "string", "description": "Sub Goal id, e.g. g002."}}, ["id"]),
                 handler=self._tool_delete_subgoal,
@@ -546,7 +549,8 @@ class Toolbox:
                 description=(
                     "Declare one active Goal satisfied by confirmed Facts. Provide the Goal id, the supporting "
                     "Fact ids in `from`, and why those Facts prove it. This ends the current Decide run; "
-                    "the next Decide evaluates the updated graph in a fresh context."
+                    "the next Decide evaluates the updated graph in a fresh context. Its still-active Sub "
+                    "Goals are canceled (kept as history) and their open Steps are abandoned."
                 ),
                 parameters=_obj(
                     {

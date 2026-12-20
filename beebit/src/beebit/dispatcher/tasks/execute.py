@@ -368,8 +368,9 @@ def _run_conclude_fallback(
                 return "failed"
             if did_timeout(result) or result.returncode != 0:
                 LOG.warning(
-                    "conclude fallback failed project=%s step=%s worker=%s code=%s timed_out=%s",
+                    "conclude fallback failed project=%s step=%s worker=%s code=%s timed_out=%s error=%s",
                     pid, sid, worker.name, result.returncode, result.timed_out,
+                    (result.error or "")[:500],
                 )
                 return "failed"
             text = session.response_text(result)

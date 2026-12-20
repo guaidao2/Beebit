@@ -50,8 +50,8 @@ uv run --project beebit beebit dispatch --config dispatch.yaml
 2. Dispatcher 发现项目后，项目级 **Decide 租约** 被认领，内置 agent 以干净上下文阅读 FGS 图并直接改图。它的工具是只读的 `graph` 加上 6 个写工具：
    - `add_step`：创建 Step（`from`、`description`、可选 `goal_id`、`priority`），一次 Decide 最多 `tasks.decide.max_steps` 个；
    - `update_step`：调整未认领 Open Step 的 `priority` / `goal_id`；`abandon_step`：废弃不再相关的未认领 Step；
-   - `add_subgoal` / `delete_subgoal`：创建（挂在 active Goal 下）/ 删除未使用的 Sub Goal；
-   - `complete_goal`：声明某个 active Goal 已被现有 Facts 满足（给出 `goal_id`、`from`、`description`）；调用成功后本轮 Decide 立即结束，下一次是干净上下文。
+   - `add_subgoal` / `delete_subgoal`：按阶段推进用——随时为图上新出现的阶段创建 Sub Goal（挂在 active Goal 下），或删除不再适用的 active Sub Goal（它不能有子 Sub Goal；下面的 Step 会改挂到它的父 Goal）；Sub Goal 是动态的，不是开头的一次性规划；
+   - `complete_goal`：声明某个 active Goal 已被现有 Facts 满足（给出 `goal_id`、`from`、`description`）；调用成功后本轮 Decide 立即结束，下一次是干净上下文。完成一个 Goal 会把它的 active 子孙 Sub Goal 置为 `canceled`（节点保留、显示“已作废”），并把名下未结束的 Step 置为 `abandoned`（在跑的 worker 心跳会 409 并停止）。
    每次写调用由 Server 校验并立即生效（请求带 `X-Beebit-Decide-Worker` 头；只有仍持有该项目 Decide 租约的 worker 能写，过期或被接管的旧 Decide 会得到 409），之后再调 `graph` 能看到刚写入的 Step / Goal。工具调用都成功后，模型用一句纯文本收尾；不再需要输出 JSON 计划。mock worker 和兼容路径仍支持原来的 JSON 计划（`steps` / `step_updates` / `sub_goals` / `complete`），由 dispatcher 校验后调用 API 落图。
 3. 未认领的 Open Step 被按优先级认领并**并行** Execute。Execute 拥有工作区工具和只读 `graph` 工具，结果通过 **`submit_fact`** 提交：
    ```json
@@ -68,9 +68,9 @@ uv run --project beebit beebit dispatch --config dispatch.yaml
    ```
    `finding` 可省略。`severity ∈ {critical, high, medium, low, info}`，`kind` 自由（默认 `finding`），`data` 必须是 JSON 对象。也可用最终 JSON 对象提交：`{"accepted": true, "data": {"description": "...", "finding": {...}}}`。
 4. 一旦图有变化（新 Fact / Hint / Goal / Finding、Step 状态或优先级变化、Open Step 归零），Decide 再次被触发；已有一个 Decide 在跑时不会重入。
-5. 当某次 Decide 判定所有顶层 Goal 都已完成，项目状态变为 `completed`，正在认领中的 Step 被释放、Decide 租约清空。之后可在 UI 上 **重新开启**：新增一个 Fact 作为人工反馈，所有已完成的顶层 Goal 回到 active。
+5. 当某次 Decide 判定所有顶层 Goal 都已完成，项目状态变为 `completed`；它的 active 子孙 Sub Goal 一并 `canceled`、其未结束 Step 置 abandoned，正在认领中的 Step 被释放、Decide 租约清空。之后可在 UI 上 **重新开启**：新增一个 Fact 作为人工反馈，所有已完成的顶层 Goal 回到 active。
 
-页面沿用 Cairn-Local 原版界面：Cytoscape 图展示 Fact / Goal / Step（顶层 Goal 玫红、完成翠绿；Sub Goal 琥珀、完成天蓝；Step 是圆形占位节点，已收敛的 Step 直接连到产物 Fact）。Finding 默认不投影到图谱：点工具栏 **Finding** 按钮打开列表窗口（默认折叠，点开看描述、来源 Fact、data），窗口内勾选「投影到图谱」才把 Finding 菱形节点与 fact→finding 连线画到图上。点击节点在右侧 **详情** 查看完整描述、来源 / 产物、Finding 的结构化数据；**Hints** 与 **日志** 是另外两个侧栏页签；顶部 **回放** 按时间线重放，**快照** 打开 YAML 导出（`/projects/{id}/export?format=yaml`）。
+页面沿用 Cairn-Local 原版界面：Cytoscape 图展示 Fact / Goal / Step（顶层 Goal 玫红、不随完成变色；Sub Goal 琥珀 / 完成天蓝；Step 是圆形占位节点，已收敛的 Step 直接连到产物 Fact）。Finding 默认不投影到图谱：点工具栏 **Finding** 按钮打开列表窗口（默认折叠，点开看描述、来源 Fact、data），窗口内勾选「投影到图谱」才把 Finding 菱形节点与 fact→finding 连线画到图上。点击节点在右侧 **详情** 查看完整描述、来源 / 产物、Finding 的结构化数据；**Hints** 与 **日志** 是另外两个侧栏页签；顶部 **回放** 按时间线重放，**快照** 打开 YAML 导出（`/projects/{id}/export?format=yaml`）。
 
 ## 4. 调度与恢复
 
@@ -149,7 +149,7 @@ uv run --project beebit beebit dispatch --config dispatch_mock.yaml
 | POST | `/projects/{id}/decide/claim`、`/heartbeat`、`/release` | Decide 租约 |
 | POST/PATCH | `/projects/{id}/steps`、`/steps/{sid}` | 创建 Step；调优先级 / 改 goal / 废弃（未认领且未结束） |
 | POST | `/projects/{id}/steps/{sid}/heartbeat`、`/release`、`/conclude` | Step 认领 / 释放 / 收敛（`description` + 可选 `finding`） |
-| POST/PATCH/DELETE | `/projects/{id}/goals`、`/goals/{gid}` | 创建子目标、修改、删除未使用的 active 子目标（顶层 Goal 不可删） |
+| POST/PATCH/DELETE | `/projects/{id}/goals`、`/goals/{gid}` | 创建子目标、修改、删除 active 子目标（顶层 Goal 不可删；被删子目标下面的 Step 改挂到它的父 Goal） |
 | POST | `/projects/{id}/goals/{gid}/complete` | 用 Facts 完成一个 Goal；全部顶层 Goal 完成即项目完成 |
 | POST | `/projects/{id}/hints` | 追加 Hint（paused/completed 也可写） |
 | GET | `/projects/{id}/export?format=yaml\|timeline` | 导出图 / 时间线 |

@@ -131,9 +131,14 @@ def to_openai(messages: list[Message]) -> list[dict[str, Any]]:
             converted.append({"role": "user", "content": str(message.get("content") or "")})
         elif role == "assistant":
             calls = iter_tool_calls(message)
+            content = str(message.get("content") or "")
+            if not calls and not content.strip():
+                # An empty assistant turn carries nothing. Sending content=null without
+                # tool_calls is rejected by OpenAI-compatible APIs (e.g. DeepSeek 400).
+                continue
             payload: dict[str, Any] = {
                 "role": "assistant",
-                "content": str(message.get("content") or "") or None,
+                "content": content or None,
             }
             if calls:
                 payload["tool_calls"] = _openai_tool_calls(calls)
@@ -225,7 +230,8 @@ def to_anthropic(messages: list[Message]) -> tuple[str, list[dict[str, Any]]]:
                     }
                 )
             if not blocks:
-                blocks.append({"type": "text", "text": ""})
+                # Empty assistant turn: drop it instead of emitting an empty text block.
+                continue
             converted.append({"role": "assistant", "content": blocks})
             continue
 

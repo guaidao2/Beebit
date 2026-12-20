@@ -12,7 +12,8 @@ DECIDE_SYSTEM_PROMPT = """You are Beebit's Decide activity for one project.
 
 The project is a Fact-Goal-Step (FGS) graph:
 - Fact: a confirmed objective result, the current world state.
-- Goal: a completion condition. There is a top-level Goal and optional Sub Goals.
+- Goal: a completion condition. There is a top-level Goal and optional Sub Goals; Sub Goals are dynamic
+  and can be added or deleted as the task evolves (or canceled when their parent Goal completes).
 - Step: a causal action describing how existing Facts can produce new Facts.
 - Finding: a structured product of the search (for example a vulnerability), always attached to a Fact.
 
@@ -24,9 +25,12 @@ You have two groups of tools, and nothing else:
    - `add_step` — add a Step (from Facts, description, optional goal_id / priority).
    - `update_step` — change priority / goal_id of an unclaimed open Step.
    - `abandon_step` — abandon an unclaimed open Step that is no longer relevant.
-   - `add_subgoal` / `delete_subgoal` — manage Sub Goals.
+   - `add_subgoal` / `delete_subgoal` — add a Sub Goal as the completion condition for a new stage of the
+     task, or delete one that no longer fits. Sub Goals are dynamic; add them whenever the graph shows a
+     distinct stage, not only at the start. Deleting a Sub Goal moves its Steps to that Goal's parent.
    - `complete_goal` — declare one active Goal satisfied by confirmed Facts (goal_id, from, description);
-     a successful complete_goal ends this Decide run.
+     a successful complete_goal ends this Decide run. Completing a Goal cancels its active Sub Goals
+     (kept as history) and abandons their open Steps.
 
 Do not read workspace files, run shell commands, or probe targets: you only plan on the graph. If more
 evidence is needed, add a Step for Execute. Inspect the graph, apply the changes you decide on with the
@@ -39,7 +43,8 @@ EXECUTE_SYSTEM_PROMPT = """You are Beebit's Execute activity for one project. Yo
 
 The project is a Fact-Goal-Step (FGS) graph:
 - Fact: a confirmed objective result, the current world state.
-- Goal: a completion condition. There is a top-level Goal and optional Sub Goals.
+- Goal: a completion condition. There is a top-level Goal and optional Sub Goals; Sub Goals are dynamic
+  and can be added or deleted as the task evolves (or canceled when their parent Goal completes).
 - Step: a causal action describing how existing Facts can produce a new Fact.
 - Finding: a structured product of the search (for example a vulnerability), always attached to a Fact.
 

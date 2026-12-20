@@ -56,7 +56,7 @@ bash scripts/start.sh          # 启动 server + dispatcher
 
 1. 左下角 **模型未配置 → 服务器设置**，填写协议、Base URL、模型名、API Key，点 **测试连接**，再点 **保存设置**。
 2. **新建项目**：填写标题、Origin（已知起点）、Goal（完成条件），可选初始 Hint。
-3. 项目页沿用 Cairn-Local 原版界面：图形化 FGS 图谱（Fact 靛紫、顶层 Goal 玫红 / 完成翠绿、Sub Goal 琥珀 / 完成天蓝、Step 占位节点；Finding 默认不投影，点工具栏 **Finding** 打开列表窗口，勾选「投影到图谱」后显示为菱形），右侧 **详情 / Hints / 日志** 面板，顶部有 **回放**、**快照**（YAML）与导出。
+3. 项目页沿用 Cairn-Local 原版界面：图形化 FGS 图谱（Fact 靛紫、顶层 Goal 玫红、Sub Goal 琥珀 / 完成天蓝、Step 占位节点；Finding 默认不投影，点工具栏 **Finding** 打开列表窗口，勾选「投影到图谱」后显示为菱形），右侧 **详情 / Hints / 日志** 面板，顶部有 **回放**、**快照**（YAML）与导出。
 
 其他命令：
 
