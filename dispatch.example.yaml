@@ -1,0 +1,57 @@
+# Beebit 单机部署配置示例（Cairn_Y 架构：FGS 图 + Decide / Execute + Finding）
+#
+# 模型 / Base URL / API Key 不写在这里：启动后在 Web UI 的
+# 「服务器设置 -> Agent 模型」里配置，保存后 dispatcher 下一轮任务自动生效。
+#
+# 复制为 dispatch.yaml 后按需修改：
+#   cp dispatch.example.yaml dispatch.yaml
+
+server: "http://127.0.0.1:8000"
+
+runtime:
+  # 调度轮询与心跳周期（秒）。
+  interval: 3
+  # 全局并发任务上限（Decide 与 Execute 共用）。
+  max_workers: 8
+  # 同时调度的项目数上限。
+  max_running_projects: 5
+  # 单项目并发任务上限（Execute 并行 + 至多一个 Decide）。
+  max_project_workers: 4
+  # 启动时模型连通性检查的超时（秒）。
+  healthcheck_timeout: 15
+  # startup_only：启动时检查一次；startup_and_task：每个任务前也检查；
+  # disabled：不自动检查。
+  worker_healthcheck: "startup_only"
+  # prompt 组，随包分发在 beebit/src/beebit/dispatcher/prompts/ 下。
+  prompt_group: "default"
+  # 每个项目的工作目录根。相对路径相对于 dispatcher 启动目录。
+  workspace_root: "./workspaces"
+  # 项目完成后保留工作目录（keep）或删除（remove）。
+  completed_action: "keep"
+
+tasks:
+  decide:
+    # 一次 Decide 的超时（秒）。每次 Decide 都是干净上下文。
+    timeout: 300
+    # 一次 Decide 最多可以创建多少个新 Step。
+    max_steps: 3
+  execute:
+    # 单个 Step 的 Execute 探索超时（秒）。
+    timeout: 600
+    # 超时/输出无效后，用同一 session 做只读收尾（summary）的超时（秒）。
+    conclude_timeout: 120
+    # Step 恢复（summary_pending / commit_pending）的最大尝试次数；
+    # 超过后进入 needs_attention，等待人工处理，不会重放原动作。
+    recovery_attempts: 3
+    # 收尾输出 JSON 不合法时的格式修复次数。
+    format_retries: 1
+
+# 可选。省略时自动创建一个 native worker：
+#   name=beebit, task_types=[decide, execute], max_running=max_workers
+# 只有一个 native worker，因为模型配置是全局一份。
+workers:
+  - name: "beebit"
+    type: "native"
+    task_types: [decide, execute]
+    max_running: 8
+    priority: 0

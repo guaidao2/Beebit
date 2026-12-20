@@ -1,0 +1,336 @@
+from __future__ import annotations
+
+from decimal import Decimal, InvalidOperation
+import json
+from importlib import resources
+from pathlib import Path
+from typing import Any, Literal
+
+import yaml
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+
+TaskType = Literal["decide", "execute"]
+WorkerType = Literal["native", "mock"]
+CompletedAction = Literal["keep", "remove"]
+WorkerHealthcheckMode = Literal["startup_and_task", "startup_only", "disabled"]
+
+
+DEFAULT_PROMPT_REQUIRED_TOKENS: dict[str, tuple[str, ...]] = {
+    "decide.md": ("{max_steps}",),
+    "execute.md": ("{step_id}", "{step_description}"),
+    "execute_conclude.md": ("{step_id}", "{step_description}"),
+}
+
+PROMPT_REQUIRED_TOKENS_BY_GROUP: dict[str, dict[str, tuple[str, ...]]] = {
+    "mock": {
+        "decide.md": ("{fact_ids}", "{open_steps}", "{max_steps}"),
+        "execute.md": ("{step_id}",),
+        "execute_conclude.md": ("{step_id}",),
+    }
+}
+
+MOCK_ALLOWED_OUTCOMES: dict[str, frozenset[str]] = {
+    "healthcheck": frozenset({"ok", "fail"}),
+    "decide": frozenset({"complete", "step", "noop", "rejected", "invalid_json", "invalid_payload", "command_fail"}),
+    "execute": frozenset({"fact", "finding_fact", "rejected", "invalid_json", "invalid_payload", "command_fail"}),
+    "execute_conclude": frozenset({"fact", "finding_fact", "rejected", "invalid_json", "invalid_payload", "command_fail"}),
+}
+
+MOCK_DEFAULT_BEHAVIOR: dict[str, dict[str, Any]] = {
+    "healthcheck": {"delay": [0.05, 0.15], "outcomes": {"ok": "1.0", "fail": "0.0"}},
+    "decide": {
+        "delay": [0.05, 0.3],
+        "outcomes": {
+            "complete": "0.0",
+            "step": "1.0",
+            "noop": "0.0",
+            "rejected": "0.0",
+            "invalid_json": "0.0",
+            "invalid_payload": "0.0",
+            "command_fail": "0.0",
+        },
+    },
+    "execute": {
+        "delay": [0.05, 0.3],
+        "outcomes": {
+            "fact": "1.0",
+            "finding_fact": "0.0",
+            "rejected": "0.0",
+            "invalid_json": "0.0",
+            "invalid_payload": "0.0",
+            "command_fail": "0.0",
+        },
+    },
+    "execute_conclude": {
+        "delay": [0.05, 0.3],
+        "outcomes": {
+            "fact": "1.0",
+            "finding_fact": "0.0",
+            "rejected": "0.0",
+            "invalid_json": "0.0",
+            "invalid_payload": "0.0",
+            "command_fail": "0.0",
+        },
+    },
+}
+
+MOCK_ALLOWED_ENV_KEYS = frozenset({f"MOCK_{phase.upper()}" for phase in MOCK_ALLOWED_OUTCOMES})
+
+
+class DecideTaskConfig(BaseModel):
+    timeout: int = Field(gt=0)
+    max_steps: int = Field(gt=0, default=3)
+
+
+class ExecuteTaskConfig(BaseModel):
+    timeout: int = Field(gt=0)
+    conclude_timeout: int = Field(gt=0)
+    recovery_attempts: int = Field(default=3, ge=0, le=20)
+    format_retries: int = Field(default=1, ge=0, le=5)
+
+
+class TasksConfig(BaseModel):
+    decide: DecideTaskConfig
+    execute: ExecuteTaskConfig
+
+
+class RuntimeConfig(BaseModel):
+    max_workers: int = Field(gt=0)
+    max_running_projects: int = Field(gt=0)
+    max_project_workers: int = Field(gt=0)
+    interval: int = Field(gt=0)
+    healthcheck_timeout: int = Field(gt=0, default=20)
+    worker_healthcheck: WorkerHealthcheckMode = "startup_only"
+    prompt_group: str = Field(default="default", min_length=1)
+    workspace_root: str | None = None
+    completed_action: CompletedAction = "keep"
+
+
+class WorkerConfig(BaseModel):
+    """A worker definition.
+
+    Production uses exactly one ``native`` worker backed by the server's model
+    settings. ``mock`` remains available for deterministic scheduler tests.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = "beebit"
+    type: WorkerType = "native"
+    task_types: list[TaskType] = Field(default_factory=lambda: ["decide", "execute"])
+    max_running: int = Field(default=1, gt=0)
+    priority: int = Field(default=0, ge=0)
+    env: dict[str, str] = Field(default_factory=dict)
+
+    @field_validator("task_types")
+    @classmethod
+    def validate_task_types(cls, value: list[TaskType]) -> list[TaskType]:
+        if not value:
+            raise ValueError("task_types must not be empty")
+        if len(set(value)) != len(value):
+            raise ValueError("task_types must be unique")
+        return value
+
+    @model_validator(mode="after")
+    def validate_env(self) -> "WorkerConfig":
+        if self.type == "mock":
+            resolve_mock_behavior(self.name, self.env)
+        return self
+
+
+class DispatchConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    server: str
+    runtime: RuntimeConfig
+    tasks: TasksConfig
+    common_env: dict[str, str] = Field(default_factory=dict)
+    workers: list[WorkerConfig] = Field(default_factory=list)
+
+    @model_validator(mode="before")
+    @classmethod
+    def merge_common_env(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        common_env = data.get("common_env")
+        if common_env is None:
+            common_env = {}
+        workers = data.get("workers")
+        if not isinstance(common_env, dict) or not isinstance(workers, list):
+            return data
+        merged = dict(data)
+        merged_workers: list[Any] = []
+        for worker in workers:
+            if not isinstance(worker, dict):
+                merged_workers.append(worker)
+                continue
+            worker_env = worker.get("env")
+            if worker_env is None:
+                worker_env = {}
+            if not isinstance(worker_env, dict):
+                merged_workers.append(worker)
+                continue
+            worker_copy = dict(worker)
+            worker_copy["env"] = {**common_env, **worker_env}
+            merged_workers.append(worker_copy)
+        merged["workers"] = merged_workers
+        return merged
+
+    @model_validator(mode="after")
+    def validate_workers(self) -> "DispatchConfig":
+        if self.runtime.max_project_workers > self.runtime.max_workers:
+            raise ValueError("max_project_workers cannot exceed max_workers")
+        if not self.workers:
+            self.workers = [
+                WorkerConfig(
+                    name="beebit",
+                    type="native",
+                    task_types=["decide", "execute"],
+                    max_running=self.runtime.max_workers,
+                    priority=0,
+                )
+            ]
+        names = [worker.name for worker in self.workers]
+        if len(set(names)) != len(names):
+            raise ValueError("worker names must be unique")
+        if len([worker for worker in self.workers if worker.type == "native"]) > 1:
+            raise ValueError("only one native worker is supported")
+        return self
+
+    @property
+    def workspace_root(self) -> Path:
+        if self.runtime.workspace_root:
+            return Path(self.runtime.workspace_root).expanduser()
+        return Path.cwd()
+
+    @classmethod
+    def load(cls, path: Path) -> "DispatchConfig":
+        data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        config = cls.model_validate(data)
+        validate_prompt_resources(config.runtime.prompt_group)
+        return config
+
+
+def validate_prompt_resources(prompt_group: str) -> None:
+    prompts_dir = resources.files("beebit.dispatcher.prompts")
+    group_dir = prompts_dir.joinpath(prompt_group)
+    if not group_dir.is_dir():
+        raise ValueError(f"missing prompt group: {prompt_group}")
+    required_tokens = PROMPT_REQUIRED_TOKENS_BY_GROUP.get(prompt_group, DEFAULT_PROMPT_REQUIRED_TOKENS)
+    for name, tokens in required_tokens.items():
+        try:
+            content = group_dir.joinpath(name).read_text(encoding="utf-8")
+        except FileNotFoundError as exc:
+            raise ValueError(f"prompt group {prompt_group} missing resource: {name}") from exc
+        missing = [token for token in tokens if token not in content]
+        if missing:
+            raise ValueError(f"prompt group {prompt_group} resource {name} missing placeholders: {', '.join(missing)}")
+
+
+def resolve_mock_behavior(worker_name: str, env: dict[str, str]) -> dict[str, dict[str, Any]]:
+    unknown = sorted(key for key in env if key.startswith("MOCK_") and key not in MOCK_ALLOWED_ENV_KEYS)
+    if unknown:
+        raise ValueError(f"worker {worker_name} has unsupported mock env keys: {', '.join(unknown)}")
+
+    behavior: dict[str, dict[str, Any]] = {}
+    for phase, allowed_outcomes in MOCK_ALLOWED_OUTCOMES.items():
+        prefix = _mock_env_prefix(phase)
+        payload = _parse_mock_phase_payload(worker_name, env, prefix, MOCK_DEFAULT_BEHAVIOR[phase])
+        min_delay, max_delay = _parse_mock_delay_range(worker_name, prefix, payload.get("delay"))
+        if max_delay < min_delay:
+            raise ValueError(f"worker {worker_name} {prefix}.delay[1] must be greater than or equal to delay[0]")
+        raw_outcomes = payload.get("outcomes")
+        if not isinstance(raw_outcomes, dict):
+            raise ValueError(f"worker {worker_name} {prefix}.outcomes must be an object")
+        unknown_outcomes = sorted(set(raw_outcomes) - allowed_outcomes)
+        if unknown_outcomes:
+            raise ValueError(f"worker {worker_name} {prefix}.outcomes has unsupported keys: {', '.join(unknown_outcomes)}")
+        outcomes: dict[str, float] = {}
+        total = Decimal("0")
+        for outcome in sorted(allowed_outcomes):
+            weight = _parse_mock_probability(worker_name, prefix, raw_outcomes, outcome)
+            outcomes[outcome] = float(weight)
+            total += weight
+        if total != Decimal("1"):
+            raise ValueError(f"worker {worker_name} {prefix}.outcomes probabilities must sum to 1.0, got {total}")
+        behavior[phase] = {
+            "delay": {"min": min_delay, "max": max_delay},
+            "outcomes": outcomes,
+        }
+        rules = payload.get("rules")
+        if rules is not None:
+            if not isinstance(rules, list):
+                raise ValueError(f"worker {worker_name} {prefix}.rules must be an array")
+            normalized_rules: list[dict[str, Any]] = []
+            for index, rule in enumerate(rules):
+                if not isinstance(rule, dict):
+                    raise ValueError(f"worker {worker_name} {prefix}.rules[{index}] must be an object")
+                force = rule.get("force")
+                if not isinstance(force, str) or force not in allowed_outcomes:
+                    raise ValueError(
+                        f"worker {worker_name} {prefix}.rules[{index}].force must be one of: {', '.join(sorted(allowed_outcomes))}"
+                    )
+                entry: dict[str, Any] = {"force": force}
+                for key in ("fact_ids_gte", "fact_ids_lte", "open_steps_gte", "open_steps_lte"):
+                    if key in rule:
+                        value = rule[key]
+                        if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+                            raise ValueError(f"worker {worker_name} {prefix}.rules[{index}].{key} must be a non-negative integer")
+                        entry[key] = value
+                if "open_steps_empty" in rule:
+                    value = rule["open_steps_empty"]
+                    if not isinstance(value, bool):
+                        raise ValueError(f"worker {worker_name} {prefix}.rules[{index}].open_steps_empty must be boolean")
+                    entry["open_steps_empty"] = value
+                normalized_rules.append(entry)
+            behavior[phase]["rules"] = normalized_rules
+    return behavior
+
+
+def _mock_env_prefix(phase: str) -> str:
+    return f"MOCK_{phase.upper()}"
+
+
+def _parse_mock_phase_payload(worker_name: str, env: dict[str, str], key: str, default: dict[str, Any]) -> dict[str, Any]:
+    raw = env.get(key)
+    if raw is None:
+        return json.loads(json.dumps(default))
+    try:
+        value = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"worker {worker_name} {key} must be a JSON object") from exc
+    if not isinstance(value, dict):
+        raise ValueError(f"worker {worker_name} {key} must be a JSON object")
+    return value
+
+
+def _parse_mock_delay_range(worker_name: str, key: str, value: Any) -> tuple[float, float]:
+    if not isinstance(value, list) or len(value) != 2:
+        raise ValueError(f"worker {worker_name} {key}.delay must be a two-element number array")
+    min_delay = _coerce_mock_seconds(worker_name, f"{key}.delay[0]", value[0])
+    max_delay = _coerce_mock_seconds(worker_name, f"{key}.delay[1]", value[1])
+    return min_delay, max_delay
+
+
+def _coerce_mock_seconds(worker_name: str, key: str, value: Any) -> float:
+    if isinstance(value, bool):
+        raise ValueError(f"worker {worker_name} {key} must be a number")
+    try:
+        parsed = float(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"worker {worker_name} {key} must be a number") from exc
+    if parsed < 0:
+        raise ValueError(f"worker {worker_name} {key} must be non-negative")
+    return parsed
+
+
+def _parse_mock_probability(worker_name: str, phase_key: str, outcomes: dict[str, Any], outcome: str) -> Decimal:
+    raw = outcomes.get(outcome, MOCK_DEFAULT_BEHAVIOR[phase_key.removeprefix("MOCK_").lower()]["outcomes"][outcome])
+    try:
+        value = Decimal(str(raw))
+    except InvalidOperation as exc:
+        raise ValueError(f"worker {worker_name} {phase_key}.outcomes.{outcome} must be a decimal probability") from exc
+    if value < 0 or value > 1:
+        raise ValueError(f"worker {worker_name} {phase_key}.outcomes.{outcome} must be between 0 and 1")
+    return value

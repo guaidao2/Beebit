@@ -1,0 +1,50 @@
+# 用于不接真实模型、只验证调度/协议/UI 的 mock 配置。
+# mock worker 按概率模拟模型输出，不消耗 API 额度。
+# 行为：Decide 在新 Fact 不足 5 个时创建 Step，达到 5 个后完成 Goal；
+#       Execute 总是提交一个 Fact。
+
+server: "http://127.0.0.1:8000"
+
+runtime:
+  interval: 1
+  max_workers: 4
+  max_running_projects: 2
+  max_project_workers: 4
+  healthcheck_timeout: 2
+  worker_healthcheck: "startup_only"
+  prompt_group: "mock"
+  workspace_root: "./workspaces-mock"
+  completed_action: "keep"
+
+tasks:
+  decide:
+    timeout: 5
+    max_steps: 2
+  execute:
+    timeout: 10
+    conclude_timeout: 5
+    recovery_attempts: 3
+    format_retries: 1
+
+workers:
+  - name: "mock-a"
+    type: "mock"
+    task_types: [decide, execute]
+    max_running: 2
+    priority: 0
+    env:
+      MOCK_HEALTHCHECK: '{"delay":[0,0],"outcomes":{"ok":1.0,"fail":0.0}}'
+      MOCK_DECIDE: '{"delay":[0,0],"outcomes":{"complete":0.0,"step":1.0},"rules":[{"fact_ids_gte":5,"force":"complete"}]}'
+      MOCK_EXECUTE: '{"delay":[0,0],"outcomes":{"fact":1.0}}'
+      MOCK_EXECUTE_CONCLUDE: '{"delay":[0,0],"outcomes":{"fact":1.0}}'
+
+  - name: "mock-b"
+    type: "mock"
+    task_types: [decide, execute]
+    max_running: 2
+    priority: 1
+    env:
+      MOCK_HEALTHCHECK: '{"delay":[0,0],"outcomes":{"ok":1.0,"fail":0.0}}'
+      MOCK_DECIDE: '{"delay":[0,0],"outcomes":{"complete":0.0,"step":1.0},"rules":[{"fact_ids_gte":5,"force":"complete"}]}'
+      MOCK_EXECUTE: '{"delay":[0,0],"outcomes":{"fact":1.0}}'
+      MOCK_EXECUTE_CONCLUDE: '{"delay":[0,0],"outcomes":{"fact":1.0}}'
