@@ -150,9 +150,26 @@ def test_decide_and_execute_contracts() -> None:
             open_steps_empty=False, max_steps=3,
         )
     kind, data = validate_execute_payload(
+        {"accepted": True, "data": {"description": "fact", "findings": [
+            {"title": "t", "description": "d", "severity": "high"},
+            {"title": "u", "description": "e", "kind": "credential"},
+        ]}}
+    )
+    assert kind == "fact"
+    assert [item["kind"] for item in data["findings"]] == ["finding", "credential"]
+    assert data["findings"][0]["severity"] == "high"
+    kind, data = validate_execute_payload(
         {"accepted": True, "data": {"description": "fact", "finding": {"title": "t", "description": "d", "severity": "high"}}}
     )
-    assert kind == "fact" and data["finding"]["kind"] == "finding"
+    assert kind == "fact" and data["findings"][0]["kind"] == "finding"
+    with pytest.raises(ValueError):
+        validate_execute_payload(
+            {"accepted": True, "data": {"description": "fact", "finding": {"title": "t", "description": "d"}, "findings": []}}
+        )
+    with pytest.raises(ValueError):
+        validate_execute_payload(
+            {"accepted": True, "data": {"description": "fact", "findings": [{"title": "t", "description": "d", "severity": "urgent"}]}}
+        )
     assert validate_submission({"description": "fact"})[0] == "fact"
     with pytest.raises(ValueError):
         validate_execute_payload({"accepted": True, "data": {"description": "fact", "complete": {}}})
@@ -445,10 +462,14 @@ def test_graph_and_submit_fact_require_explicit_opt_in(tmp_path) -> None:
     assert decided.execute("submit_fact", {"description": "x"}).is_error
     assert "unknown tool" in decided.execute("submit_fact", {"description": "x"}).content
     executing = Toolbox(tmp_path, include_graph=True, include_submit=True)
-    submitted = executing.execute("submit_fact", {"description": "confirmed", "finding": {"title": "t", "description": "d"}})
+    submitted = executing.execute("submit_fact", {"description": "confirmed", "findings": [
+        {"title": "t", "description": "d"},
+        {"title": "u", "description": "e", "severity": "high", "kind": "flag", "data": {"flag": "x"}},
+    ]})
     assert submitted.stop and not submitted.is_error
     assert executing.submission["description"] == "confirmed"
-    assert executing.submission["finding"]["severity"] == "info"
+    assert [item["title"] for item in executing.submission["findings"]] == ["t", "u"]
+    assert executing.submission["findings"][0]["severity"] == "info"
     bad = executing.execute("submit_fact", {"description": ""})
     assert bad.is_error and not bad.stop
     assert executing.submission["description"] == "confirmed"
@@ -619,7 +640,10 @@ def test_submit_fact_tool_stops_the_loop_and_returns_the_submission(tmp_path) ->
                         "name": "submit_fact",
                         "arguments": {
                             "description": "confirmed fact",
-                            "finding": {"title": "SQLi", "description": "d", "severity": "high", "kind": "security_vulnerability"},
+                            "findings": [
+                                {"title": "SQLi", "description": "d", "severity": "high", "kind": "security_vulnerability"},
+                                {"title": "Leaked hash", "description": "e", "severity": "medium", "kind": "credential"},
+                            ],
                         },
                     }
                 ],
@@ -637,7 +661,7 @@ def test_submit_fact_tool_stops_the_loop_and_returns_the_submission(tmp_path) ->
 
     assert text == "Submitted via submit_fact."
     assert loop.submission["description"] == "confirmed fact"
-    assert loop.submission["finding"]["title"] == "SQLi"
+    assert [item["title"] for item in loop.submission["findings"]] == ["SQLi", "Leaked hash"]
     assert len(client.calls) == 1
     assert "submit_fact" in client.calls[0]
     tool_messages = [m for m in session.messages if m.get("role") == "tool"]

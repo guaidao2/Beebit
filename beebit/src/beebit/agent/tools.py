@@ -393,7 +393,10 @@ class Toolbox:
             name="submit_fact",
             description=(
                 "Submit the confirmed result of the current Step. Provide `description` (the new Fact) "
-                "and an optional structured `finding` (title, description, severity, kind, data). "
+                "and, only when the Step uncovered valuable discoveries (for example vulnerabilities, "
+                "an exploit primitive, credentials, or a flag), an optional `findings` array — each "
+                "item is {title, description, severity, kind, data}. A Fact can have several findings; "
+                "most Facts have none. "
                 "A successful submit_fact ends this Step; do not call more tools afterwards."
             ),
             parameters=_obj(
@@ -402,18 +405,21 @@ class Toolbox:
                         "type": "string",
                         "description": "The new confirmed Fact: objective, incremental result with evidence.",
                     },
-                    "finding": {
-                        "type": "object",
-                        "description": "Optional durable structured product discovered while confirming the Fact.",
-                        "properties": {
-                            "title": {"type": "string"},
-                            "description": {"type": "string"},
-                            "severity": {"type": "string", "enum": ["critical", "high", "medium", "low", "info"]},
-                            "kind": {"type": "string", "description": "e.g. security_vulnerability, flag, finding."},
-                            "data": {"type": "object", "description": "Optional structured evidence/details."},
+                    "findings": {
+                        "type": "array",
+                        "description": "Optional list of valuable discoveries extracted from the Fact (zero or more, one entry per independent discovery). Omit for routine or negative results.",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "title": {"type": "string"},
+                                "description": {"type": "string"},
+                                "severity": {"type": "string", "enum": ["critical", "high", "medium", "low", "info"]},
+                                "kind": {"type": "string", "description": "e.g. security_vulnerability, exploit, credential, flag, data_exposure."},
+                                "data": {"type": "object", "description": "Optional structured evidence/details."},
+                            },
+                            "required": ["title", "description"],
+                            "additionalProperties": False,
                         },
-                        "required": ["title", "description"],
-                        "additionalProperties": False,
                     },
                 },
                 ["description"],
@@ -427,35 +433,57 @@ class Toolbox:
         if not isinstance(description, str) or not description.strip():
             return _error("submit_fact.description must be a non-empty string")
         submission: dict[str, Any] = {"description": description.strip()}
-        finding = args.get("finding")
-        if finding is not None:
-            if not isinstance(finding, dict):
+
+        legacy = args.get("finding")
+        listed = args.get("findings")
+        if legacy is not None and listed is not None:
+            return _error("submit_fact: provide either finding or findings, not both")
+        if listed is not None:
+            if not isinstance(listed, list):
+                return _error("submit_fact.findings must be an array of objects")
+            raw_findings = listed
+            single = False
+        elif legacy is not None:
+            if not isinstance(legacy, dict):
                 return _error("submit_fact.finding must be an object")
+            raw_findings = [legacy]
+            single = True
+        else:
+            raw_findings = []
+            single = False
+
+        validated: list[dict[str, Any]] = []
+        for index, finding in enumerate(raw_findings):
+            where = "submit_fact.finding" if single else f"submit_fact.findings[{index}]"
+            if not isinstance(finding, dict):
+                return _error(f"{where} must be an object")
             extra = set(finding) - {"title", "description", "severity", "kind", "data"}
             if extra:
-                return _error(f"submit_fact.finding has unexpected keys: {', '.join(sorted(extra))}")
+                return _error(f"{where} has unexpected keys: {', '.join(sorted(extra))}")
             title = finding.get("title")
             detail = finding.get("description")
             if not isinstance(title, str) or not title.strip():
-                return _error("submit_fact.finding.title must be a non-empty string")
+                return _error(f"{where}.title must be a non-empty string")
             if not isinstance(detail, str) or not detail.strip():
-                return _error("submit_fact.finding.description must be a non-empty string")
+                return _error(f"{where}.description must be a non-empty string")
             severity = finding.get("severity", "info")
             if severity not in {"critical", "high", "medium", "low", "info"}:
-                return _error("submit_fact.finding.severity is invalid")
+                return _error(f"{where}.severity is invalid")
             kind = finding.get("kind", "finding")
             if not isinstance(kind, str) or not kind.strip():
-                return _error("submit_fact.finding.kind must be a non-empty string")
+                return _error(f"{where}.kind must be a non-empty string")
             data = finding.get("data", {})
             if not isinstance(data, dict):
-                return _error("submit_fact.finding.data must be an object")
-            submission["finding"] = {
+                return _error(f"{where}.data must be an object")
+            validated.append({
                 "title": title.strip(),
                 "description": detail.strip(),
                 "severity": severity,
                 "kind": kind.strip(),
                 "data": data,
-            }
+            })
+        if validated:
+            submission["findings"] = validated
         self.submission = submission
         return ToolResult(
             "Fact submitted. This Step is complete; stop calling tools and end your turn with a brief confirmation.",

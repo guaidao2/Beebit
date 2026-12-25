@@ -5,7 +5,7 @@ Server 是 Beebit 唯一的状态真相源。它把一次目标导向的搜索�
 - **Fact**（`origin`、`f001`…）：已确认的客观事实（世界状态），只增不改。
 - **Goal**（`g001`…）：完成条件。创建项目时生成一个顶层 Goal（`parent_goal_id = null`）；Sub Goal 可动态创建 / 删除。
 - **Step**（`s001`…）：因果过程，`from` 引用已有 Facts，完成后指向它产生的新 Fact（`to`）。
-- **Finding**（`v001`…）：Execute 在提交 Fact 时一并提交的结构化产物，必须通过 `fact_id` 挂到那个 Fact 上。
+- **Finding**（`v001`…）：Execute 在提交 Fact 时一并提交的有价值发现（漏洞、凭据、flag 等）；可选，不是每个 Fact 都有（常规观察和阴性结果只写 Fact），一个 Fact 可以挂多条 Finding，必须通过 `fact_id` 挂到那个 Fact 上。
 - **Hint**（`h001`…）：操作员注入的补充信息。
 
 图之外只有两类**租约**（`Project.decide` 与 `Step.worker` / `last_heartbeat_at`），它们不是事实，不参与因果推理。
@@ -35,7 +35,7 @@ Project  id title status(active|stopped|completed) created_at decide?
 | 创建 Step | 项目 `active`；`from` 非空且全部 Fact 存在；`goal_id` 若给出必须存在且 `active`；`worker` 只能为 `null` 或等于 `creator` |
 | 修改 Step | 只能改未认领、未废弃、未结束的 Open Step；`goal_id` 必须 active；`abandoned` 可置 true |
 | 认领 / 心跳 / 释放 / 结论 | 项目 active；Step 必须 Open 且未废弃；`worker` 为 null 或等于请求 worker，否则 409 |
-| 完成 Step（conclude） | 同一个事务里插入 Fact、把 Step 指向该 Fact 并写 `concluded_at`、可选插入 Finding（`fact_id` = 新 Fact） |
+| 完成 Step（conclude） | 同一个事务里插入 Fact、把 Step 指向该 Fact 并写 `concluded_at`、可选插入 0..N 条 Finding（全部 `fact_id` = 新 Fact） |
 | 创建 Goal | 项目 active；`parent_goal_id` 若非空必须存在且 active |
 | 完成 Goal | 项目 active；Goal 必须 active；`from` 非空且 Facts 存在；记录 `completion_description / completed_by` 与 `goal_sources`；其所有 active 子孙 Sub Goal 置为 `canceled`（保留），这些 Goal 名下未结束的 Step 置 `abandoned` 并清 `worker` |
 | 删除 Goal | 只能删 `parent_goal_id != null` 的 active Goal；不能有子 Goal；顶层 Goal 永远不可删；引用它的 Step 改挂到它的父 Goal |
@@ -93,15 +93,15 @@ Project  id title status(active|stopped|completed) created_at decide?
 | PATCH | `/projects/{pid}/steps/{sid}` | `{priority?, goal_id?, abandoned?}` | `Step`；已认领 / 已结束 / 已废弃 409 |
 | POST | `/projects/{pid}/steps/{sid}/heartbeat` | `{worker}` | `Step`（认领 / 续约） |
 | POST | `/projects/{pid}/steps/{sid}/release` | `{worker}` | `Step`（worker 置 null） |
-| POST | `/projects/{pid}/steps/{sid}/conclude` | `{worker, description, finding?: FindingInput}` | `{fact, step, finding}` |
+| POST | `/projects/{pid}/steps/{sid}/conclude` | `{worker, description, findings?: [FindingInput], finding?: FindingInput(旧单条，兼容)}` | `{fact, step, findings, finding?(单条时回填，兼容)}` |
 
 ```json
-// finding 形状（conclude 内可选）
+// findings 数组里的一条（0..N 条，全部挂到新 Fact 上）
 {"title": "SQL injection in /search", "description": "证据与影响", "severity": "high",
  "kind": "security_vulnerability", "data": {"endpoint": "/search"}}
 ```
 
-`description`、`worker`、`finding.title`、`finding.description`、`finding.kind` 均为去空白后的非空字符串。
+`description`、`worker`、每条 finding 的 `title` / `description` / `kind` 均为去空白后的非空字符串。`finding` 与 `findings` 同时给出会被 422 拒绝。
 
 ### Goals
 

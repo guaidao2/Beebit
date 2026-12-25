@@ -17,7 +17,7 @@ Beebit 是基于 [guaidao2/Cairn-Local](https://github.com/guaidao2/Cairn-Local)
 | **Fact** | 已经确认的客观事实，即当前世界状态。只增不改（`origin` 是项目的初始 Fact）。 |
 | **Goal** | 项目的完成条件。有一个顶层 Goal，也可以动态创建 / 删除 Sub Goal。全部顶层 Goal 完成时项目完成。 |
 | **Step** | 下一步要做什么：如何从已有 Facts 产生新的 Fact，是推动世界状态演化的因果过程。可调优先级、可废弃、可被 Step 认领执行。 |
-| **Finding** | 搜索过程的结构化产物（漏洞、flag、关键结果……）。只能由 Execute 在提交 Fact 时一并提交，并且必须挂在那个 Fact 上。 |
+| **Finding** | 有价值的结构化发现（漏洞、利用原语、凭据、flag、重要数据泄露……）。可选，不是每个 Fact 都有——常规观察、中间进展、阴性结果只写 Fact；一个 Fact 可以带多条独立的 Finding，只能由 Execute 在提交 Fact 时一并提交，并且必须挂在那个 Fact 上。 |
 | **Hint** | 操作员随时注入的判断、方向或纠正。 |
 
 ## 两类活动：Decide 与 Execute
@@ -25,7 +25,7 @@ Beebit 是基于 [guaidao2/Cairn-Local](https://github.com/guaidao2/Cairn-Local)
 两者是**同一个 agent loop 注入不同提示词与工具**，不是固定角色的 SubAgent，也没有跨会话记忆；FGS 图是它们唯一共享的外化记忆。
 
 - **Decide**：只在任务开始或图上有信息变化时触发，**同一项目串行**，每次触发都**从干净上下文**重新开始。工具是只读的 `graph`（overview / frontier / get / search / neighbors）加上直接改图的写工具：`add_step`、`update_step`、`abandon_step`、`add_subgoal`、`delete_subgoal`、`complete_goal`。每次写调用由 Server 校验并立即生效（带 `X-Beebit-Decide-Worker` 头，只接受仍持有该项目 Decide 租约的 worker），之后的 `graph` 查询就能看到变化。它不能执行命令、读文件或探测目标。mock worker 与兼容路径仍可用受校验的 JSON 计划（`steps` / `step_updates` / `sub_goals` / `complete`）由 dispatcher 落图。
-- **Execute**：认领一个 Step 后**并行**执行。除了 `graph` 之外拥有 `read` / `bash` / `edit` / `write` / `grep` / `find` / `ls`，以及最重要的 **`submit_fact`** 工具：提交这个 Step 的新 Fact（`description`）和可选的 `finding`。调用成功即结束本 Step，不再调用其他工具。也兼容以最终 JSON 提交（`submit_fact` 不可用时）。
+- **Execute**：认领一个 Step 后**并行**执行。除了 `graph` 之外拥有 `read` / `bash` / `edit` / `write` / `grep` / `find` / `ls`，以及最重要的 **`submit_fact`** 工具：提交这个 Step 的新 Fact（`description`）和可选的 `findings` 列表（一个 Fact 可以带多条有价值的发现）。调用成功即结束本 Step，不再调用其他工具。也兼容以最终 JSON 提交（`submit_fact` 不可用时）。
 - 一个 Step 无论成功、失败还是确认了阻塞，最终都必须收敛为一个 Fact；Decide 再依据新的图决定下一步或判定 Goal 完成。
 
 ## 调度（参考 Rabbit）

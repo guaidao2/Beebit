@@ -146,8 +146,8 @@ Decide 与 Execute 使用**同一个** `beebit.agent.worker` 子进程和同一�
 `submit_fact` schema（工具端与 dispatcher 端双重校验）：
 
 ```json
-{"description": "非空字符串", "finding": {"title": "非空", "description": "非空",
- "severity": "critical|high|medium|low|info", "kind": "非空", "data": {}}}
+{"description": "非空字符串", "findings": [{"title": "非空", "description": "非空",
+ "severity": "critical|high|medium|low|info", "kind": "非空", "data": {}}]}
 ```
 
 ## 6. 严格 JSON 解析

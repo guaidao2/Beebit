@@ -113,6 +113,48 @@ def test_conclude_with_invalid_finding_is_atomic(client: TestClient) -> None:
     assert project["findings"] == []
 
 
+def test_conclude_accepts_multiple_findings_per_fact(client: TestClient) -> None:
+    project_id = _create_project(client)
+    _add_step(client, project_id)
+    client.post(f"/projects/{project_id}/steps/s001/heartbeat", json={"worker": "w"})
+    response = client.post(
+        f"/projects/{project_id}/steps/s001/conclude",
+        json={
+            "worker": "w",
+            "description": "one response confirmed three independent discoveries",
+            "findings": [
+                {"title": "SQLi", "description": "d1", "severity": "high", "kind": "security_vulnerability"},
+                {"title": "Leaked hash", "description": "d2", "severity": "medium", "kind": "credential", "data": {"user": "admin"}},
+                {"title": "Flag", "description": "d3", "severity": "critical", "kind": "flag", "data": {"value": "FLAG{x}"}},
+            ],
+        },
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["finding"] is None
+    assert [item["id"] for item in body["findings"]] == ["v001", "v002", "v003"]
+    assert all(item["fact_id"] == "f001" for item in body["findings"])
+    assert body["findings"][1]["data"] == {"user": "admin"}
+    detail = client.get(f"/projects/{project_id}").json()
+    assert [(item["id"], item["fact_id"]) for item in detail["findings"]] == [
+        ("v001", "f001"), ("v002", "f001"), ("v003", "f001"),
+    ]
+
+    _add_step(client, project_id, description="second")
+    client.post(f"/projects/{project_id}/steps/s002/heartbeat", json={"worker": "w"})
+    bad = client.post(
+        f"/projects/{project_id}/steps/s002/conclude",
+        json={
+            "worker": "w",
+            "description": "mixed shapes",
+            "finding": {"title": "a", "description": "b"},
+            "findings": [{"title": "c", "description": "d"}],
+        },
+    )
+    assert bad.status_code == 422
+    assert len(client.get(f"/projects/{project_id}").json()["findings"]) == 3
+
+
 def test_stopping_project_releases_claims_and_decide_but_keeps_hints_writable(client: TestClient) -> None:
     project_id = _create_project(client)
     _add_step(client, project_id)

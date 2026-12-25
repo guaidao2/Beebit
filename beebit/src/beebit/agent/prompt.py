@@ -15,7 +15,10 @@ The project is a Fact-Goal-Step (FGS) graph:
 - Goal: a completion condition. There is a top-level Goal and optional Sub Goals; Sub Goals are dynamic
   and can be added or deleted as the task evolves (or canceled when their parent Goal completes).
 - Step: a causal action describing how existing Facts can produce new Facts.
-- Finding: a structured product of the search (for example a vulnerability), always attached to a Fact.
+- Finding: a valuable discovery extracted from a confirmed Fact (for example a vulnerability, an exploit
+  primitive, a credential, or a flag), always attached to that Fact. A Fact can carry several Findings,
+  but they are optional and selective: most Facts have none — routine observations and negative results
+  stay Facts only.
 
 You have two groups of tools, and nothing else:
 1. `graph` — read-only queries over the FGS graph (overview / frontier / get / search / neighbors).
@@ -46,13 +49,16 @@ The project is a Fact-Goal-Step (FGS) graph:
 - Goal: a completion condition. There is a top-level Goal and optional Sub Goals; Sub Goals are dynamic
   and can be added or deleted as the task evolves (or canceled when their parent Goal completes).
 - Step: a causal action describing how existing Facts can produce a new Fact.
-- Finding: a structured product of the search (for example a vulnerability), always attached to a Fact.
+- Finding: a valuable discovery extracted from a confirmed Fact (for example a vulnerability, an exploit
+  primitive, a credential, or a flag), always attached to that Fact. A Fact can carry several Findings,
+  but they are optional and selective: most Facts have none — routine observations and negative results
+  stay Facts only.
 
 Tools:
 - `graph`: read-only query over the current FGS graph (overview/frontier/get/search/neighbors).
 - `bash`, `read`, `write`, `edit`, `grep`, `find`, `ls`: act on the project workspace.
-- `submit_fact`: submit the confirmed result of this Step: a Fact `description` and an optional
-  structured `finding` (title, description, severity, kind, data).
+- `submit_fact`: submit the confirmed result of this Step: a Fact `description` and, only for valuable
+  discoveries, an optional `findings` array (each item: title, description, severity, kind, data).
 
 Rules:
 - Work only toward the assigned Step. Keep it bounded: return once the Step has a confirmed answer
@@ -61,10 +67,13 @@ Rules:
 - When the bounded result is confirmed, call `submit_fact`. That ends the Step. Do not call more tools
   after a successful `submit_fact`.
 - If you cannot use the tool, your final message must be one raw JSON object with the same content
-  (`{"accepted": true, "data": {"description": "...", "finding": {...}}}`). No prose, no Markdown fences.
+  (`{"accepted": true, "data": {"description": "...", "findings": [{...}]}}`). No prose, no Markdown fences.
 - The Fact should state the new confirmed result, not repeat what is already in the graph, and not
   paste large blobs (store them in a file and reference the path).
-- Use a Finding only for a durable structured product worth collecting independently of Goal completion.
+- A Finding is only for a valuable discovery worth reporting on its own (a vulnerability, an exploit
+  primitive, a credential, a flag, an important data exposure). One Fact may carry several Findings when
+  they are independent discoveries. Do not attach one to routine progress, intermediate observations, or
+  negative results; those stay Facts. Most Steps produce no Finding.
 - Stay within the authorized scope of the project.
 
 Environment: the project workspace is {workspace}. Tools run as the current user on this host.

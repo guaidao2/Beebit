@@ -155,27 +155,34 @@ def test_commit_pending_replays_validated_payload_and_marks_done(tmp_path) -> No
 
     assert outcome == "success"
     assert len(client.concluded) == 1
-    pid, sid, worker_name, description, finding = client.concluded[0]
-    assert (pid, sid, worker_name, description, finding) == (
+    pid, sid, worker_name, description, findings = client.concluded[0]
+    assert (pid, sid, worker_name, description, findings) == (
         "proj_001", "s001", "test-worker", "already validated fact", None,
     )
     assert store.load("proj_001", "s001")["status"] == "done"
     assert client.released  # lease released after the task
 
 
-def test_commit_pending_replay_with_finding_keeps_finding(tmp_path) -> None:
+def test_commit_pending_replay_with_findings_keeps_findings(tmp_path) -> None:
     config, worker, settings, project, step, store, workspace = _setup(tmp_path)
     client = FakeClient(project)
     finding = {
         "title": "SQLi", "description": "confirmed", "severity": "high",
         "kind": "security_vulnerability", "data": {"endpoint": "/login"},
     }
-    store.save(_record(project, step, worker, settings, payload={"description": "fact", "finding": finding}))
+    other = {
+        "title": "Leaked credential", "description": "credential leaked in the same response",
+        "severity": "medium", "kind": "credential", "data": {"user": "admin"},
+    }
+    store.save(_record(
+        project, step, worker, settings,
+        payload={"description": "fact", "findings": [finding, other]},
+    ))
 
     outcome = run_execute_task(config, client, workspace, settings, project, step, worker, TaskCancellation(), store)
 
     assert outcome == "success"
-    assert client.concluded[0][4] == finding
+    assert client.concluded[0][4] == [finding, other]
 
 
 def test_commit_already_closed_is_treated_as_success(tmp_path) -> None:

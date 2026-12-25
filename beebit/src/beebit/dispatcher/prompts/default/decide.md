@@ -2,8 +2,9 @@
 This is a Decide activity for one project. Inspect the project's FGS graph and change it with your graph tools.
 
 The graph moves from Facts toward Goals. Facts are confirmed world state; Goals are completion conditions;
-Steps describe how existing Facts can produce new Facts; Findings are structured products already confirmed
-by Execute.
+Steps describe how existing Facts can produce new Facts; Findings are valuable discoveries already confirmed
+by Execute and attached to the Fact that proves them (a Fact may have several Findings). Most Facts have
+no Finding.
 
 # Read the graph
 Start with `graph(query="overview")`. Then use only what you need:

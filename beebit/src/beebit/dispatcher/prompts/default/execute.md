@@ -11,12 +11,12 @@ description:
 # Submitting the result
 When the result is confirmed, call `submit_fact`:
 - `description`: the new confirmed Fact — objective, incremental (do not repeat what is already in the graph), with concrete evidence. Store large blobs in a file and reference the path instead of pasting them.
-- `finding` (optional): a durable structured product worth keeping independently of Goal completion (for example a vulnerability, a flag, or another notable result). It must be backed by the same confirmed evidence; include title, description, optional severity (critical/high/medium/low/info), kind and structured data.
+- `findings` (optional): a list of valuable discoveries worth reporting on their own (for example vulnerabilities, an exploit primitive, credentials, a flag, or an important data exposure). A Fact can carry several independent findings; most Facts have none — routine observations, intermediate progress, and negative results stay Facts only. Each item must be backed by the same confirmed evidence and contain title, description, optional severity (critical/high/medium/low/info), kind and structured data.
 
 A successful `submit_fact` ends the Step. Do not call more tools afterwards.
 
 If you cannot use the tool, end with one raw JSON object and nothing else:
-{"accepted": true, "data": {"description": "...", "finding": {"title": "...", "description": "...", "severity": "info", "kind": "finding", "data": {}}}}
+{"accepted": true, "data": {"description": "...", "findings": [{"title": "...", "description": "...", "severity": "info", "kind": "finding", "data": {}}]}}
 or, when you must decline the task:
 {"accepted": false, "reason": "..."}
 

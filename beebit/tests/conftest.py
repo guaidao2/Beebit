@@ -131,8 +131,8 @@ class FakeClient:
     def get_project(self, _project_id: str) -> ProjectDetail:
         return self.project
 
-    def conclude(self, project_id: str, step_id: str, worker: str, description: str, *, finding=None) -> ApiResult:
-        self.concluded.append((project_id, step_id, worker, description, finding))
+    def conclude(self, project_id: str, step_id: str, worker: str, description: str, *, findings=None) -> ApiResult:
+        self.concluded.append((project_id, step_id, worker, description, findings))
         if self.concluded_result is not None:
             return self.concluded_result
         return ApiResult(200, {"fact": {"id": "f999"}})

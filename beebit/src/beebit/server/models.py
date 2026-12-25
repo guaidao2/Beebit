@@ -3,15 +3,15 @@
 FGS = Fact / Goal / Step.  Facts are the confirmed world state, Goals are the
 completion conditions (a top-level Goal plus optional Sub Goals) and Steps are
 the causal actions that turn existing Facts into new Facts.  Findings are
-structured products of the search (a vulnerability, a flag, ...), always tied
-to the Fact that confirmed them.
+valuable discoveries (a vulnerability, a credential, a flag, ...), zero or more
+per Fact, always tied to the Fact that confirmed them.
 """
 
 from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from beebit.agent.settings import AgentSettings
 
@@ -298,17 +298,30 @@ class ConcludeRequest(BaseModel):
     worker: str
     description: str
     finding: FindingInput | None = None
+    findings: list[FindingInput] | None = None
 
     @field_validator("worker", "description")
     @classmethod
     def validate_non_empty_text(cls, value: str) -> str:
         return _required_text(value, "conclude field")
 
+    @model_validator(mode="after")
+    def validate_finding_forms(self):
+        if self.finding is not None and self.findings is not None:
+            raise ValueError("provide either finding or findings, not both")
+        return self
+
+    def finding_items(self) -> list[FindingInput]:
+        if self.findings is not None:
+            return list(self.findings)
+        return [self.finding] if self.finding is not None else []
+
 
 class ConcludeResponse(BaseModel):
     fact: Fact
     step: Step
     finding: Finding | None = None
+    findings: list[Finding] = Field(default_factory=list)
 
 
 class UpdateProjectStatusRequest(BaseModel):

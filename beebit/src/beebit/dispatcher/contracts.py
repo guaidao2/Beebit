@@ -6,10 +6,10 @@ The model's final message is one JSON object:
 
 ``Decide`` data may contain ``complete`` (complete one Goal), ``steps``,
 ``step_updates`` and ``sub_goals``.  ``Execute`` data contains a ``description``
-(new Fact) and an optional structured ``finding``.  Execute may instead call the
-``submit_fact`` tool with the same shape; the worker forwards that object as a
-structured submission and the dispatcher validates it through the same
-``validate_execute_payload``.
+(new Fact) and an optional ``findings`` list of structured discoveries.  Execute
+may instead call the ``submit_fact`` tool with the same shape; the worker
+forwards that object as a structured submission and the dispatcher validates it
+through the same ``validate_execute_payload``.
 """
 
 from __future__ import annotations
@@ -200,7 +200,7 @@ def validate_execute_payload(payload: dict[str, Any]) -> tuple[str, dict[str, An
     if not isinstance(data, dict):
         raise ValueError("accepted must be true or false")
 
-    extra = set(data) - {"description", "finding"}
+    extra = set(data) - {"description", "finding", "findings"}
     if extra:
         raise ValueError(f"unexpected execute data keys: {', '.join(sorted(extra))}")
 
@@ -210,26 +210,42 @@ def validate_execute_payload(payload: dict[str, Any]) -> tuple[str, dict[str, An
 
     result: dict[str, Any] = {"description": description.strip()}
 
-    finding = data.get("finding")
-    if finding is not None:
+    legacy = data.get("finding")
+    listed = data.get("findings")
+    if legacy is not None and listed is not None:
+        raise ValueError("provide either finding or findings, not both")
+    if listed is not None:
+        if not isinstance(listed, list):
+            raise ValueError("findings must be a list")
+        raw_findings = listed
+    elif legacy is not None:
+        raw_findings = [legacy]
+    else:
+        raw_findings = []
+
+    findings_out: list[dict[str, Any]] = []
+    for index, finding in enumerate(raw_findings):
+        where = f"findings[{index}]" if listed is not None else "finding"
         if not isinstance(finding, dict):
-            raise ValueError("finding must be an object")
+            raise ValueError(f"{where} must be an object")
         extra = set(finding) - {"title", "description", "severity", "kind", "data"}
         if extra or "title" not in finding or "description" not in finding:
-            raise ValueError("finding must contain title and description")
+            raise ValueError(f"{where} must contain title and description")
         severity = finding.get("severity", "info")
         if severity not in SEVERITIES:
-            raise ValueError("finding.severity is invalid")
+            raise ValueError(f"{where}.severity is invalid")
         structured_data = finding.get("data", {})
         if not isinstance(structured_data, dict):
-            raise ValueError("finding.data must be an object")
-        result["finding"] = {
-            "title": _non_empty_string(finding["title"], "finding.title"),
-            "description": _non_empty_string(finding["description"], "finding.description"),
+            raise ValueError(f"{where}.data must be an object")
+        findings_out.append({
+            "title": _non_empty_string(finding["title"], f"{where}.title"),
+            "description": _non_empty_string(finding["description"], f"{where}.description"),
             "severity": severity,
-            "kind": _non_empty_string(finding.get("kind", "finding"), "finding.kind"),
+            "kind": _non_empty_string(finding.get("kind", "finding"), f"{where}.kind"),
             "data": structured_data,
-        }
+        })
+    if findings_out:
+        result["findings"] = findings_out
 
     return "fact", result
 

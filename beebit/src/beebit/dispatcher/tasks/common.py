@@ -137,17 +137,17 @@ def conclude_step(
     worker_name: str,
     description: str,
     *,
-    finding: dict[str, Any] | None = None,
+    findings: list[dict[str, Any]] | None = None,
     source: str,
     phase_ms: int,
     total_ms: int | None = None,
 ) -> ConcludeWriteResult:
-    """Write one validated Execute result (Fact + optional Finding) to the server.
+    """Write one validated Execute result (Fact + optional Findings) to the server.
 
     Returns one of ``success``, ``closed`` (the step was already concluded, e.g.
     a retried commit whose first request succeeded), ``inactive`` or ``failed``.
     """
-    response = client.conclude(project_id, step_id, worker_name, description, finding=finding)
+    response = client.conclude(project_id, step_id, worker_name, description, findings=findings)
     if response.ok:
         fact_id: str | None = None
         if isinstance(response.data, dict):

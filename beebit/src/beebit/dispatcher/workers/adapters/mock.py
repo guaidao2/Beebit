@@ -103,7 +103,7 @@ step_id=prompt.get("step_id") or phase
 if outcome=="fact":
     print(json.dumps({"accepted":True,"data":{"description":f"mock fact for {step_id}"}}, ensure_ascii=False))
 elif outcome=="finding_fact":
-    print(json.dumps({"accepted":True,"data":{"description":f"mock finding fact for {step_id}","finding":{"title":f"Mock finding {step_id}","description":f"mock finding from {step_id}","severity":"high","kind":"mock","data":{"step_id":step_id}}}}, ensure_ascii=False))
+    print(json.dumps({"accepted":True,"data":{"description":f"mock finding fact for {step_id}","findings":[{"title":f"Mock finding {step_id}","description":f"mock finding from {step_id}","severity":"high","kind":"mock","data":{"step_id":step_id}}]}}, ensure_ascii=False))
 elif outcome=="rejected":
     print(json.dumps({"accepted":False,"reason":"mock_rejected"}, ensure_ascii=False))
 else:

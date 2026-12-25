@@ -105,11 +105,11 @@ class BeebitClient:
         worker: str,
         description: str,
         *,
-        finding: dict[str, Any] | None = None,
+        findings: list[dict[str, Any]] | None = None,
     ) -> ApiResult:
         body: dict[str, Any] = {"worker": worker, "description": description}
-        if finding is not None:
-            body["finding"] = finding
+        if findings:
+            body["findings"] = findings
         return self._request_json(
             "POST",
             f"/projects/{project_id}/steps/{step_id}/conclude",

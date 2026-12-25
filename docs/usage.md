@@ -57,16 +57,16 @@ uv run --project beebit beebit dispatch --config dispatch.yaml
    ```json
    {
      "description": "确认的新 Fact（简洁、可验证、增量）",
-     "finding": {
+     "findings": [{
        "title": "发现标题",
        "description": "证据与影响",
        "severity": "high",
        "kind": "security_vulnerability",
        "data": {"endpoint": "/login"}
-     }
+     }]
    }
    ```
-   `finding` 可省略。`severity ∈ {critical, high, medium, low, info}`，`kind` 自由（默认 `finding`），`data` 必须是 JSON 对象。也可用最终 JSON 对象提交：`{"accepted": true, "data": {"description": "...", "finding": {...}}}`。
+   `findings` 可省略，只用于有价值的发现（漏洞、利用原语、凭据、flag、重要数据泄露等）；同一个 Fact 可以带多条独立的 Finding；常规观察、中间进展、阴性结果只写 Fact，不附 Finding。每条 `severity ∈ {critical, high, medium, low, info}`，`kind` 自由（默认 `finding`），`data` 必须是 JSON 对象。也可用最终 JSON 对象提交：`{"accepted": true, "data": {"description": "...", "findings": [{...}]}}`。旧的单条 `finding` 字段仍兼容。
 4. 一旦图有变化（新 Fact / Hint / Goal / Finding、Step 状态或优先级变化、Open Step 归零），Decide 再次被触发；已有一个 Decide 在跑时不会重入。
 5. 当某次 Decide 判定所有顶层 Goal 都已完成，项目状态变为 `completed`；它的 active 子孙 Sub Goal 一并 `canceled`、其未结束 Step 置 abandoned，正在认领中的 Step 被释放、Decide 租约清空。之后可在 UI 上 **重新开启**：新增一个 Fact 作为人工反馈，所有已完成的顶层 Goal 回到 active。
 
@@ -148,7 +148,7 @@ uv run --project beebit beebit dispatch --config dispatch_mock.yaml
 | POST | `/projects/{id}/reopen` | 仅 completed：新增 Fact 并重开顶层 Goal |
 | POST | `/projects/{id}/decide/claim`、`/heartbeat`、`/release` | Decide 租约 |
 | POST/PATCH | `/projects/{id}/steps`、`/steps/{sid}` | 创建 Step；调优先级 / 改 goal / 废弃（未认领且未结束） |
-| POST | `/projects/{id}/steps/{sid}/heartbeat`、`/release`、`/conclude` | Step 认领 / 释放 / 收敛（`description` + 可选 `finding`） |
+| POST | `/projects/{id}/steps/{sid}/heartbeat`、`/release`、`/conclude` | Step 认领 / 释放 / 收敛（`description` + 可选 `findings` 数组） |
 | POST/PATCH/DELETE | `/projects/{id}/goals`、`/goals/{gid}` | 创建子目标、修改、删除 active 子目标（顶层 Goal 不可删；被删子目标下面的 Step 改挂到它的父 Goal） |
 | POST | `/projects/{id}/goals/{gid}/complete` | 用 Facts 完成一个 Goal；全部顶层 Goal 完成即项目完成 |
 | POST | `/projects/{id}/hints` | 追加 Hint（paused/completed 也可写） |

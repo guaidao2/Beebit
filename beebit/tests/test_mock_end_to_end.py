@@ -53,10 +53,10 @@ class InProcessClient:
     def release_step(self, project_id: str, step_id: str, worker: str) -> ApiResult:
         return self._post(f"/projects/{project_id}/steps/{step_id}/release", {"worker": worker})
 
-    def conclude(self, project_id: str, step_id: str, worker: str, description: str, *, finding=None) -> ApiResult:
+    def conclude(self, project_id: str, step_id: str, worker: str, description: str, *, findings=None) -> ApiResult:
         body: dict[str, Any] = {"worker": worker, "description": description}
-        if finding is not None:
-            body["finding"] = finding
+        if findings:
+            body["findings"] = findings
         return self._post(f"/projects/{project_id}/steps/{step_id}/conclude", body)
 
     def create_step(self, project_id: str, from_ids: list[str], description: str, creator: str, *, goal_id=None, priority: int = 0) -> ApiResult:

@@ -208,38 +208,41 @@ def conclude(project_id: str, step_id: str, body: ConcludeRequest):
             (step_id, project_id),
         ).fetchone()
 
-        finding = None
-        if body.finding is not None:
+        created: list[Finding] = []
+        for finding_input in body.finding_items():
             vid = next_finding_id(conn, project_id)
-            data = body.finding.data
+            data = finding_input.data
             conn.execute(
                 "INSERT INTO findings (id, project_id, title, description, severity, kind, data_json, fact_id, created_at) "
                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     vid,
                     project_id,
-                    body.finding.title,
-                    body.finding.description,
-                    body.finding.severity,
-                    body.finding.kind,
+                    finding_input.title,
+                    finding_input.description,
+                    finding_input.severity,
+                    finding_input.kind,
                     json.dumps(data, ensure_ascii=False),
                     fid,
                     now,
                 ),
             )
-            finding = Finding(
-                id=vid,
-                title=body.finding.title,
-                description=body.finding.description,
-                severity=body.finding.severity,
-                kind=body.finding.kind,
-                data=data,
-                fact_id=fid,
-                created_at=now,
+            created.append(
+                Finding(
+                    id=vid,
+                    title=finding_input.title,
+                    description=finding_input.description,
+                    severity=finding_input.severity,
+                    kind=finding_input.kind,
+                    data=data,
+                    fact_id=fid,
+                    created_at=now,
+                )
             )
 
         return ConcludeResponse(
             fact=Fact(id=fid, description=body.description),
             step=step_to_model(conn, updated, project_id),
-            finding=finding,
+            finding=created[0] if len(created) == 1 else None,
+            findings=created,
         )

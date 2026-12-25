@@ -11,9 +11,9 @@ description:
 # Output Requirements
 Call `submit_fact` with the summary:
 - `description`: the new confirmed Fact (incremental, evidence-backed); state the execution limitation explicitly if no new result was confirmed.
-- `finding` (optional): only if a structured product was already fully confirmed; preserve all its fields.
+- `findings` (optional): a list of valuable discoveries that were already fully confirmed before the interruption; preserve all their fields. A Fact can carry several findings; omit for routine or negative results.
 
 If you cannot use the tool, return exactly one raw JSON object (no prose, no Markdown fences):
-{"accepted": true, "data": {"description": "...", "finding": {"title": "...", "description": "...", "severity": "info", "kind": "finding", "data": {}}}}
+{"accepted": true, "data": {"description": "...", "findings": [{"title": "...", "description": "...", "severity": "info", "kind": "finding", "data": {}}]}}
 
 Do not output `complete`, do not invent results, and do not relabel an interruption as a domain fact. After submitting, stop.

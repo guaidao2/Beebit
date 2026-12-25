@@ -170,7 +170,7 @@ def _run_execute_once(
                 return "failed"
             outcome = conclude_step(
                 client, pid, sid, worker.name, data["description"],
-                finding=data.get("finding"), source="commit_replay", phase_ms=0,
+                findings=data.get("findings"), source="commit_replay", phase_ms=0,
             )
             if outcome.status in ("success", "closed"):
                 return "success"
@@ -244,7 +244,7 @@ def _run_execute_once(
             checkpoint(payload=data, status="commit_pending", commit_attempts=1)
             outcome = conclude_step(
                 client, pid, sid, worker.name, data["description"],
-                finding=data.get("finding"), source="execute", phase_ms=execute_ms,
+                findings=data.get("findings"), source="execute", phase_ms=execute_ms,
                 total_ms=int((time.perf_counter() - execute_started) * 1000),
             )
             if outcome.status in ("success", "closed"):
@@ -391,8 +391,8 @@ def _run_conclude_fallback(
                     return "failed"
                 repair = (
                     "Your summary failed JSON/schema validation. Return one COMPLETE raw JSON object: "
-                    "accepted=true, data containing description and an optional finding. Preserve confirmed "
-                    "evidence and all fields of any existing Finding; do not invent results or run new actions. "
+                    "accepted=true, data containing description and an optional findings array. Preserve confirmed "
+                    "evidence and all fields of any existing Findings; do not invent results or run new actions. "
                     "You may also call submit_fact with the same data. No prose or Markdown fences. "
                     + serialization_diagnostic(text)
                 )
@@ -408,7 +408,7 @@ def _run_conclude_fallback(
         checkpoint(payload=data, status="commit_pending", commit_attempts=1)
         outcome = conclude_step(
             client, pid, sid, worker.name, data["description"],
-            finding=data.get("finding"), source="execute_conclude",
+            findings=data.get("findings"), source="execute_conclude",
             phase_ms=int((time.perf_counter() - conclude_started) * 1000),
         )
         if outcome.status in ("success", "closed"):

@@ -1996,6 +1996,8 @@ function beebitApp() {
       if (type === 'intent_declared') return 1.05;
       if (type === 'intent_running') return 0.75;
       if (type === 'intent_concluded' || type === 'project_completed' || type === 'goal_completed') return 1.6;
+      if (type === 'goal_created') return 1.05;
+      if (type === 'goal_canceled') return 1.2;
       if (type === 'project_created' || type === 'hint_added' || type === 'finding_added') return 0.8;
       return 1.0;
     },
@@ -2037,8 +2039,8 @@ function beebitApp() {
         facts: [origin].filter(Boolean).map(fact => this.cloneData(fact)),
         intents: [],
         hints: [],
-        goals: (sourceProject.goals || []).map(g => ({
-          ...this.cloneData(g), status: g.status === 'canceled' ? 'canceled' : 'active', completed_at: null,
+        goals: (sourceProject.goals || []).filter(g => !g.parent_goal_id).map(g => ({
+          ...this.cloneData(g), status: 'active', completed_at: null,
           completion_description: null, completed_by: null, from: [],
         })),
         findings: [],
@@ -2171,6 +2173,29 @@ function beebitApp() {
         if (!replayIntent) return;
         replayIntent.worker = sourceIntent.worker || sourceIntent.creator;
         replayIntent.last_heartbeat_at = sourceIntent.last_heartbeat_at || sourceIntent.created_at;
+        return;
+      }
+
+      if (event.type === 'goal_created') {
+        const sourceGoal = (sourceProject.goals || []).find(item => item.id === event.targetId);
+        if (sourceGoal && !replayProject.goals.some(item => item.id === sourceGoal.id)) {
+          replayProject.goals.push({
+            ...this.cloneData(sourceGoal), status: 'active', completed_at: null,
+            completion_description: null, completed_by: null, from: [],
+          });
+        }
+        return;
+      }
+
+      if (event.type === 'goal_canceled') {
+        const goal = replayProject.goals.find(item => item.id === event.targetId);
+        if (goal) goal.status = 'canceled';
+        for (const step of (sourceProject.steps || [])) {
+          if (step.goal_id === event.targetId && step.abandoned) {
+            const replayStep = replayProject.intents.find(item => item.id === step.id);
+            if (replayStep) replayStep.abandoned = true;
+          }
+        }
         return;
       }
 
@@ -3442,7 +3467,38 @@ function beebitApp() {
         });
       }
 
-      for (const goal of (this.project.goals || [])) {
+      const allGoals = this.project.goals || [];
+      const goalById = new Map(allGoals.map(goal => [goal.id, goal]));
+      const subgoalCanceledAt = (goal) => {
+        let parentId = goal.parent_goal_id;
+        while (parentId) {
+          const parent = goalById.get(parentId);
+          if (!parent) break;
+          if (parent.completed_at) return parent.completed_at;
+          parentId = parent.parent_goal_id;
+        }
+        return goal.created_at;
+      };
+
+      for (const goal of allGoals) {
+        if (!goal.parent_goal_id) continue;
+        events.push({
+          id: `goal-created-${goal.id}`,
+          type: 'goal_created',
+          timestamp: goal.created_at,
+          actor: 'decide',
+          title: goal.description,
+          meta: [goal.id, `parent ${goal.parent_goal_id}`],
+          targetType: 'goal',
+          targetId: goal.id,
+          order: order++,
+          intentId: null,
+          producedFactId: null,
+          sourceFactIds: [],
+        });
+      }
+
+      for (const goal of allGoals) {
         if (goal.status !== 'completed') continue;
         events.push({
           id: `goal-completed-${goal.id}`,
@@ -3457,6 +3513,24 @@ function beebitApp() {
           intentId: null,
           producedFactId: null,
           sourceFactIds: [...(goal.from || [])],
+        });
+      }
+
+      for (const goal of allGoals) {
+        if (goal.status !== 'canceled') continue;
+        events.push({
+          id: `goal-canceled-${goal.id}`,
+          type: 'goal_canceled',
+          timestamp: subgoalCanceledAt(goal),
+          actor: 'decide',
+          title: goal.description,
+          meta: [goal.id, `parent ${goal.parent_goal_id || '—'}`],
+          targetType: 'goal',
+          targetId: goal.id,
+          order: order++,
+          intentId: null,
+          producedFactId: null,
+          sourceFactIds: [],
         });
       }
 
@@ -3558,6 +3632,14 @@ function beebitApp() {
     },
 
     timelineEventBadge(entry) {
+      if (entry?.type === 'goal_completed' || entry?.type === 'goal_created' || entry?.type === 'goal_canceled') {
+        const goal = (this.project?.goals || []).find(item => item.id === entry.targetId);
+        if (goal?.parent_goal_id) {
+          if (entry.type === 'goal_created') return 'Sub Goal';
+          if (entry.type === 'goal_canceled') return 'Sub Goal 作废';
+          return 'Sub Goal 完成';
+        }
+      }
       const labels = {
         project_created: '项目创建',
         hint_added: 'Hint',
@@ -3567,6 +3649,8 @@ function beebitApp() {
         intent_concluded: '结论',
         project_completed: '完成',
         goal_completed: 'Goal',
+        goal_created: 'Sub Goal',
+        goal_canceled: 'Sub Goal 作废',
         finding_added: 'Finding',
       };
       return labels[entry.type] || '事件';
@@ -3582,6 +3666,8 @@ function beebitApp() {
         intent_concluded: 'bg-teal-50 text-teal-700',
         project_completed: 'bg-rose-50 text-rose-700',
         goal_completed: 'bg-emerald-50 text-emerald-700',
+        goal_created: 'bg-amber-50 text-amber-700',
+        goal_canceled: 'bg-slate-100 text-slate-600',
         finding_added: 'bg-pink-50 text-pink-700',
       };
       return classes[entry.type] || 'bg-slate-100 text-slate-600';
@@ -3605,6 +3691,8 @@ function beebitApp() {
         intent_concluded: 'bg-teal-400',
         project_completed: 'bg-rose-400',
         goal_completed: 'bg-emerald-400',
+        goal_created: 'bg-amber-400',
+        goal_canceled: 'bg-slate-400',
         finding_added: 'bg-pink-400',
       };
       return classes[entry.type] || 'bg-slate-300';
